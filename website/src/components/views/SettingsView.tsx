@@ -33,6 +33,7 @@ import {
   Search,
 } from 'lucide-react';
 import type { Category, CategoryRule } from '@lunaria/types';
+import { getTransactionDisplayCategory } from '@/lib/transactions';
 import { useWebPush } from '../../hooks/useWebPush';
 import { useTheme } from '@/context/ThemeContext';
 
@@ -1409,9 +1410,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onRefreshData, trans
                         c.group.toLowerCase().includes(categorySearch.toLowerCase())
                       )
                       .map((cat) => {
-                        const txCount = transactions.filter(
-                          (t) => (t.category || '').toLowerCase() === cat.name.toLowerCase()
-                        ).length;
+                        const txCount = transactions.filter((t) => {
+                          const raw = (t.category || '').toLowerCase();
+                          const display = getTransactionDisplayCategory(t).toLowerCase();
+                          const target = cat.name.toLowerCase();
+                          return raw === target || display === target;
+                        }).length;
 
                         return (
                           <div

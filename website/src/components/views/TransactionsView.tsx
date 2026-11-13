@@ -14,7 +14,7 @@ import {
   ArrowLeftRight,
   X,
 } from 'lucide-react';
-import { isTransferOrCreditCardPayment } from '@/lib/transactions';
+import { isTransferOrCreditCardPayment, getTransactionDisplayCategory } from '@/lib/transactions';
 import { CategoryPickerModal } from '../CategoryPickerModal';
 import { TransactionsReviewWidget } from '../TransactionsReviewWidget';
 import type { Category } from '@lunaria/types';
@@ -117,20 +117,33 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
 
   const categories = useMemo(() => {
     const set = new Set<string>();
-    transactions.forEach((t) => {
-      if (t.category) set.add(t.category);
+    // 1. Add all system & user-configured categories from categoriesList
+    categoriesList.forEach((c) => {
+      if (c.name && c.name.trim()) set.add(c.name.trim());
     });
-    categoriesList.forEach((c) => set.add(c.name));
-    return Array.from(set);
+    // 2. Add resolved display categories from actual transactions
+    transactions.forEach((t) => {
+      const displayCat = getTransactionDisplayCategory(t);
+      if (displayCat && displayCat !== 'Uncategorized') {
+        set.add(displayCat);
+      }
+    });
+    // Sort alphabetically for a clean select menu
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
   }, [transactions, categoriesList]);
 
   const unreviewedTransactions = useMemo(() => {
-    return transactions.filter(
-      (t) =>
-        !t.category ||
-        t.category.toLowerCase() === 'uncategorized' ||
-        t.category.toLowerCase() === 'general',
-    );
+    return transactions.filter((t) => {
+      const raw = (t.category || '').trim().toLowerCase();
+      return (
+        !raw ||
+        raw === 'uncategorized' ||
+        raw === 'general' ||
+        raw === 'other' ||
+        raw === 'services' ||
+        raw === 'general_services'
+      );
+    });
   }, [transactions]);
 
   // Filter transactions by search, category, account, date range, and review status
@@ -140,8 +153,11 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
         (tx.name || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
         (tx.merchantName || '').toLowerCase().includes(searchTerm.toLowerCase());
 
+      const displayCat = getTransactionDisplayCategory(tx);
       const catMatch =
-        selectedCategory === 'all' || tx.category === selectedCategory;
+        selectedCategory === 'all' ||
+        tx.category === selectedCategory ||
+        displayCat.toLowerCase() === selectedCategory.toLowerCase();
 
       const accMatch =
         selectedAccount === 'all' ||
@@ -156,7 +172,9 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
         !needsReviewOnly ||
         !tx.category ||
         tx.category.toLowerCase() === 'uncategorized' ||
-        tx.category.toLowerCase() === 'general';
+        tx.category.toLowerCase() === 'general' ||
+        tx.category.toLowerCase() === 'other' ||
+        tx.category.toLowerCase() === 'services';
 
       return nameMatch && catMatch && accMatch && dateMatch && reviewMatch;
     });
@@ -493,11 +511,11 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                         <button
                           type="button"
                           onClick={() => setSelectedTxForCategory(tx)}
-                          className="inline-flex items-center gap-1 text-[10px] sm:text-[11px] font-medium bg-slate-100 dark:bg-slate-800/70 hover:bg-slate-200 dark:hover:bg-slate-750 text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white px-2 py-0.5 rounded-lg border border-slate-200 dark:border-slate-700/60 hover:border-indigo-500/50 transition-all cursor-pointer group truncate max-w-[110px] sm:max-w-none shrink-0"
+                          className="inline-flex items-center gap-1 text-[10px] sm:text-[11px] font-medium bg-slate-100 dark:bg-slate-800/70 hover:bg-slate-200 dark:hover:bg-slate-750 text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white px-2 py-0.5 rounded-lg border border-slate-200 dark:border-slate-700/60 hover:border-indigo-500/50 transition-all cursor-pointer group truncate max-w-[130px] sm:max-w-none shrink-0"
                           title="Click to edit category"
                         >
                           <Tag className="w-2.5 sm:w-3 h-2.5 sm:h-3 text-indigo-500 dark:text-indigo-400 group-hover:scale-110 transition-transform shrink-0" />
-                          <span className="truncate">{tx.category || 'Uncategorized'}</span>
+                          <span className="truncate">{getTransactionDisplayCategory(tx)}</span>
                           <ChevronDown className="w-2.5 h-2.5 text-slate-400 dark:text-slate-500 group-hover:text-slate-600 dark:group-hover:text-slate-300 shrink-0" />
                         </button>
                         <span className="hidden sm:inline">•</span>

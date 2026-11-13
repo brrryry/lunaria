@@ -62,8 +62,9 @@ export function isTransferOrCreditCardPayment(tx: {
 }
 
 /**
- * Normalizes income / inflow transactions into clean, human-friendly categories
- * based on Plaid taxonomy, subCategory, and merchant/description clues.
+ * Normalizes income / inflow transactions into clean, human-friendly categories.
+ * Prioritizes user-assigned or established custom categories first.
+ * If raw, uncurated, or generic, falls back to Plaid taxonomy & merchant clues.
  */
 export function resolveIncomeDisplayCategory(tx: {
   category?: string | null;
@@ -71,7 +72,26 @@ export function resolveIncomeDisplayCategory(tx: {
   name?: string | null;
   merchantName?: string | null;
 }): { category: string; explanation?: string } {
-  const cat = (tx.category || '').toLowerCase();
+  const rawCat = (tx.category || '').trim();
+
+  // 1. If the transaction already has a specific user-assigned or system category
+  // (i.e. not empty and not an uncurated raw Plaid code like 'income_wages' or 'uncategorized'),
+  // strictly respect the user's category!
+  const isRawPlaidOrUnassigned =
+    !rawCat ||
+    /^(uncategorized|general|income|income_[a-z0-9_]+|inflow|deposit|transfer|transfer_[a-z0-9_]+)$/i.test(
+      rawCat,
+    );
+
+  if (!isRawPlaidOrUnassigned) {
+    return {
+      category: rawCat,
+      explanation: `Category: ${rawCat}`,
+    };
+  }
+
+  // 2. Fallback heuristics for unassigned / raw Plaid transactions
+  const cat = rawCat.toLowerCase();
   const sub = (tx.subCategory || '').toLowerCase();
   const name = (tx.name || '').toLowerCase();
   const merchant = (tx.merchantName || '').toLowerCase();
@@ -90,9 +110,20 @@ export function resolveIncomeDisplayCategory(tx: {
     };
   }
 
-  // 2. Investments & Dividends
+  // 2. Bank Interest & Yield
   if (
-    /dividend|distribution|capital\s*gain|brokerage|fidelity|schwab|vanguard|robinhood|etrade|merrill|yield/i.test(
+    /interest\s*(earned|paid|credit)?|apy|savings\s*interest|yield/i.test(text) ||
+    cat === 'income_interest_earned'
+  ) {
+    return {
+      category: 'Interest & Yield',
+      explanation: 'High-yield savings interest and bank earnings',
+    };
+  }
+
+  // 3. Investments & Dividends
+  if (
+    /dividend|distribution|capital\s*gain|brokerage|fidelity|schwab|vanguard|robinhood|etrade|merrill/i.test(
       text,
     ) ||
     cat === 'income_dividends'
@@ -100,17 +131,6 @@ export function resolveIncomeDisplayCategory(tx: {
     return {
       category: 'Investments & Dividends',
       explanation: 'Stock dividends, fund distributions, and investment returns',
-    };
-  }
-
-  // 3. Bank Interest
-  if (
-    /interest\s*(earned|paid|credit)?|apy|savings\s*interest/i.test(text) ||
-    cat === 'income_interest_earned'
-  ) {
-    return {
-      category: 'Interest & Yield',
-      explanation: 'High-yield savings interest and bank earnings',
     };
   }
 
@@ -158,8 +178,8 @@ export function resolveIncomeDisplayCategory(tx: {
   }
 
   // Fallback
-  if (tx.category && tx.category.trim() && tx.category.toLowerCase() !== 'income') {
-    const formatted = tx.category
+  if (rawCat && rawCat.toLowerCase() !== 'income') {
+    const formatted = rawCat
       .split(/[_\s]+/)
       .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
       .join(' ');
@@ -173,6 +193,119 @@ export function resolveIncomeDisplayCategory(tx: {
     category: 'Other Income',
     explanation: 'Miscellaneous deposits and inflow credits',
   };
+}
+
+/**
+ * Normalizes expense transactions for display across views.
+ * Prioritizes user-assigned or established custom categories first.
+ * If raw, uncurated, or generic, normalizes vague aggregator categories
+ * (like Plaid's generic "Services") into clear, actionable categories based on subCategory and merchant clues.
+ */
+export function resolveExpenseDisplayCategory(tx: {
+  category?: string | null;
+  subCategory?: string | null;
+  name?: string | null;
+  merchantName?: string | null;
+}): { category: string; explanation?: string } {
+  const rawCat = (tx.category || '').trim();
+  const rawSub = (tx.subCategory || '').trim();
+  const merchant = (tx.merchantName || tx.name || '').trim().toLowerCase();
+
+  // 1. If the transaction already has a specific user-assigned or system category
+  // (not empty and not an uncurated raw Plaid code), strictly respect the user's category!
+  const isRawPlaidOrGeneric =
+    !rawCat ||
+    /^(services?|general_services?|general_merchandise|rent_and_utilities|food_and_drink|loan_payments|uncategorized|other)$/i.test(
+      rawCat,
+    );
+
+  if (!isRawPlaidOrGeneric) {
+    return { category: rawCat };
+  }
+
+  // 2. Normalizations for raw Plaid taxonomy codes matching Lunaria's system category names
+  if (/^general_merchandise$/i.test(rawCat)) return { category: 'Shopping & Tech' };
+  if (/^food_and_drink$/i.test(rawCat)) return { category: 'Food & Dining' };
+  if (/^transportation$/i.test(rawCat)) return { category: 'Auto & Transport' };
+  if (/^rent_and_utilities$/i.test(rawCat)) return { category: 'Housing & Rent' };
+  if (/^loan_payments$/i.test(rawCat)) return { category: 'Loan Payments' };
+
+  // 3. If category is generic "Services" or "GENERAL_SERVICES" or unassigned
+  if (/^(services?|general_services?)$/i.test(rawCat) || !rawCat) {
+    if (rawSub && !/^(services?|general_services?|other)$/i.test(rawSub)) {
+      if (/streaming|subscription/i.test(rawSub)) {
+        return { category: 'Subscriptions & Streaming', explanation: 'Recurring media and streaming entertainment' };
+      }
+      if (/telecommunication|cable|internet|phone|cellular/i.test(rawSub)) {
+        return { category: 'Utilities & Bills', explanation: 'Mobile, internet, and communication bills' };
+      }
+      if (/automotive|car|repair/i.test(rawSub)) {
+        return { category: 'Auto & Transport', explanation: 'Vehicle service, parking, and transit' };
+      }
+      if (/personal care|beauty|fitness|gym|hair/i.test(rawSub)) {
+        return { category: 'Personal Care & Fitness', explanation: 'Gyms, grooming, salons, and wellness' };
+      }
+      if (/software|cloud|hosting|tech|developer/i.test(rawSub)) {
+        return { category: 'Shopping & Tech', explanation: 'Developer tools, cloud hosting, and productivity apps' };
+      }
+      if (/financial|accounting|legal|tax/i.test(rawSub)) {
+        return { category: 'Financial & Professional', explanation: 'Advisors, legal, and financial services' };
+      }
+      if (/home|cleaning|maintenance|laundry/i.test(rawSub)) {
+        return { category: 'Home & Maintenance', explanation: 'House cleaning, yard care, and maintenance' };
+      }
+      const titleCaseSub = rawSub.charAt(0).toUpperCase() + rawSub.slice(1);
+      return { category: `${titleCaseSub} Services`, explanation: `Services categorized under ${rawSub}` };
+    }
+
+    // Infer from merchant if subCategory is empty
+    if (/netflix|spotify|hulu|disney|apple\.com\/bill|google \*|prime|hbo|youtube|patreon|crunchyroll/i.test(merchant)) {
+      return { category: 'Subscriptions & Streaming', explanation: 'Recurring media, streaming, and app subscriptions' };
+    }
+    if (/openai|chatgpt|anthropic|github|aws|digitalocean|heroku|adobe|dropbox|slack|notion|vercel/i.test(merchant)) {
+      return { category: 'Shopping & Tech', explanation: 'Developer tools, cloud hosting, and digital services' };
+    }
+    if (/verizon|at&t|t-mobile|comcast|xfinity|spectrum|coned|electric|water|gas|utility/i.test(merchant)) {
+      return { category: 'Utilities & Bills', explanation: 'Internet, mobile, and utility providers' };
+    }
+
+    return {
+      category: 'Subscriptions & Services',
+      explanation: 'SaaS, digital subscriptions, utility bills, and personal services',
+    };
+  }
+
+  return { category: rawCat || 'General' };
+}
+
+// Backwards-compatible alias for existing imports
+export const resolveDisplayCategory = resolveExpenseDisplayCategory;
+
+/**
+ * Returns the final user-facing display category string for any transaction.
+ * Consistently applied across Transactions View, Cash Flow View, Widgets, and Filters.
+ */
+export function getTransactionDisplayCategory(tx: {
+  amount?: number | string | null;
+  category?: string | null;
+  subCategory?: string | null;
+  name?: string | null;
+  merchantName?: string | null;
+}): string {
+  if (!tx) return 'Uncategorized';
+
+  if (isTransferOrCreditCardPayment(tx)) {
+    return 'Transfer';
+  }
+
+  const rawAmount = Number(tx.amount) || 0;
+  if (rawAmount < 0) {
+    const { category } = resolveIncomeDisplayCategory(tx);
+    return category;
+  }
+
+  const { category } = resolveExpenseDisplayCategory(tx);
+  return category;
 }
 
 /**

@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { Landmark, ArrowRight, ReceiptText, ArrowLeftRight } from 'lucide-react';
-import { isTransferOrCreditCardPayment } from '@/lib/transactions';
+import { isTransferOrCreditCardPayment, getTransactionDisplayCategory } from '@/lib/transactions';
 
 interface RecentTransactionsWidgetProps {
   transactions?: any[];
@@ -96,7 +96,7 @@ export const RecentTransactionsWidget: React.FC<RecentTransactionsWidgetProps> =
                       {tx.name || tx.merchantName}
                     </div>
                     <div className="text-[10px] text-slate-500 flex items-center gap-1.5 truncate">
-                      <span>{tx.category || 'General'}</span>
+                      <span>{getTransactionDisplayCategory(tx)}</span>
                       {tx.account && (
                         <>
                           <span>•</span>

@@ -15,7 +15,7 @@ set -euo pipefail
 # Configuration
 # ------------------------------------------------------------------------------
 NAS_USER="${NAS_USER:-bryan}"
-NAS_HOST="${NAS_HOST:-bryan-nas.gkhomenetwork.lan}"
+NAS_HOST="${NAS_HOST:-192.168.1.225}"
 NAS_PORT="${NAS_PORT:-22}"
 NAS_PATH="${NAS_PATH:-/volume1/docker/stacks/lunaria}"
 

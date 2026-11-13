@@ -5,9 +5,12 @@ import { PieChart, TrendingUp, ArrowLeftRight } from 'lucide-react';
 import {
   isTransferOrCreditCardPayment,
   resolveIncomeDisplayCategory,
+  resolveDisplayCategory,
 } from '@/lib/transactions';
 import { CashFlowPieChart } from './CashFlowPieChart';
 import { CASH_FLOW_TIMEFRAMES, CashFlowTimeframeKey } from './CashFlowWidget';
+
+export { resolveDisplayCategory };
 
 const EXPENSE_PALETTE = [
   '#6366f1', // Indigo
@@ -34,75 +37,6 @@ const INCOME_PALETTE = [
   '#84cc16', // Lime
   '#a855f7', // Purple
 ];
-
-/**
- * Normalizes vague aggregator categories (like Plaid's generic "Services")
- * into clear, actionable categories based on subCategory and merchant clues.
- */
-export function resolveDisplayCategory(tx: {
-  category?: string | null;
-  subCategory?: string | null;
-  name?: string | null;
-  merchantName?: string | null;
-}): { category: string; explanation?: string } {
-  const rawCat = (tx.category || '').trim();
-  const rawSub = (tx.subCategory || '').trim();
-  const merchant = (tx.merchantName || tx.name || '').trim().toLowerCase();
-
-  // If category is generic "Services" or "Service" or "GENERAL_SERVICES"
-  if (/^(services?|general_services?)$/i.test(rawCat)) {
-    if (rawSub && !/^(services?|general_services?|other)$/i.test(rawSub)) {
-      if (/streaming|subscription/i.test(rawSub)) {
-        return { category: 'Subscriptions & Streaming', explanation: 'Recurring media and streaming entertainment' };
-      }
-      if (/telecommunication|cable|internet|phone|cellular/i.test(rawSub)) {
-        return { category: 'Utilities & Telecom', explanation: 'Mobile, internet, and communication bills' };
-      }
-      if (/automotive|car|repair/i.test(rawSub)) {
-        return { category: 'Auto & Transport', explanation: 'Vehicle service, parking, and transit' };
-      }
-      if (/personal care|beauty|fitness|gym|hair/i.test(rawSub)) {
-        return { category: 'Personal Care & Fitness', explanation: 'Gyms, grooming, salons, and wellness' };
-      }
-      if (/software|cloud|hosting|tech|developer/i.test(rawSub)) {
-        return { category: 'Software & Tech Services', explanation: 'Developer tools, cloud hosting, and productivity apps' };
-      }
-      if (/financial|accounting|legal|tax/i.test(rawSub)) {
-        return { category: 'Financial & Professional', explanation: 'Advisors, legal, and financial services' };
-      }
-      if (/home|cleaning|maintenance|laundry/i.test(rawSub)) {
-        return { category: 'Home & Maintenance', explanation: 'House cleaning, yard care, and maintenance' };
-      }
-      const titleCaseSub = rawSub.charAt(0).toUpperCase() + rawSub.slice(1);
-      return { category: `${titleCaseSub} Services`, explanation: `Services categorized under ${rawSub}` };
-    }
-
-    // Infer from merchant if subCategory is empty
-    if (/netflix|spotify|hulu|disney|apple\.com\/bill|google \*|prime|hbo|youtube|patreon|crunchyroll/i.test(merchant)) {
-      return { category: 'Subscriptions & Streaming', explanation: 'Recurring media, streaming, and app subscriptions' };
-    }
-    if (/openai|chatgpt|anthropic|github|aws|digitalocean|heroku|adobe|dropbox|slack|notion|vercel/i.test(merchant)) {
-      return { category: 'Software & Tech Services', explanation: 'Developer tools, cloud hosting, and digital services' };
-    }
-    if (/verizon|at&t|t-mobile|comcast|xfinity|spectrum|coned|electric|water|gas|utility/i.test(merchant)) {
-      return { category: 'Utilities & Telecom', explanation: 'Internet, mobile, and utility providers' };
-    }
-
-    return {
-      category: 'Subscriptions & Services',
-      explanation: 'SaaS, digital subscriptions, utility bills, and personal services',
-    };
-  }
-
-  // Normalizations for other Plaid codes
-  if (/^general_merchandise$/i.test(rawCat)) return { category: 'General Shopping' };
-  if (/^food_and_drink$/i.test(rawCat)) return { category: 'Food & Dining' };
-  if (/^transportation$/i.test(rawCat)) return { category: 'Transportation' };
-  if (/^rent_and_utilities$/i.test(rawCat)) return { category: 'Housing & Utilities' };
-  if (/^loan_payments$/i.test(rawCat)) return { category: 'Loan Payments' };
-
-  return { category: rawCat || 'General' };
-}
 
 interface SpendingBreakdownWidgetProps {
   transactions?: any[];

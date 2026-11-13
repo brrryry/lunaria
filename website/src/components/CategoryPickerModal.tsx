@@ -11,6 +11,7 @@ import {
   Sliders,
 } from 'lucide-react';
 import type { Category } from '@lunaria/types';
+import { getTransactionDisplayCategory } from '@/lib/transactions';
 
 interface CategoryPickerModalProps {
   isOpen: boolean;
@@ -151,7 +152,10 @@ export const CategoryPickerModal: React.FC<CategoryPickerModalProps> = ({
               {/* Categories list */}
               <div className="max-h-[220px] overflow-y-auto space-y-1.5 pr-1">
                 {filteredCategories.map((c) => {
-                  const isCurrent = transaction.category === c.name;
+                  const currentDisplay = getTransactionDisplayCategory(transaction);
+                  const isCurrent =
+                    transaction.category === c.name ||
+                    currentDisplay.toLowerCase() === c.name.toLowerCase();
                   return (
                     <button
                       key={c.id}
