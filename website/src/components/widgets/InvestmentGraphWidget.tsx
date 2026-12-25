@@ -1,13 +1,20 @@
 'use client';
 
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { TrendingUp, Loader2, Landmark, Check } from 'lucide-react';
+import { TrendingUp, Loader2, Landmark } from 'lucide-react';
 
 const TIMEFRAMES = ['1M', '3M', '6M', '1Y', '3Y', '5Y', 'ALL'] as const;
 type Timeframe = (typeof TIMEFRAMES)[number];
 
 const API_BASE =
   process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api';
+
+interface BenchmarkSummary {
+  name: string;
+  ticker: string;
+  changePercent: number;
+  alpha: number;
+}
 
 interface InvestmentGraphWidgetProps {
   accounts?: any[];
@@ -31,9 +38,9 @@ export const InvestmentGraphWidget: React.FC<InvestmentGraphWidgetProps> = ({
     date: string;
     value: number;
     percent: number;
-    sp500Percent?: number;
-    usStocksPercent?: number;
-    usBondsPercent?: number;
+    sp500Percent: number | null;
+    usStocksPercent: number | null;
+    usBondsPercent: number | null;
     x: number;
     y: number;
   } | null>(null);
@@ -111,25 +118,47 @@ export const InvestmentGraphWidget: React.FC<InvestmentGraphWidgetProps> = ({
     (investAccounts !== null ? investAccounts.length > 0 : portfolioData?.hasInvestments) &&
     currentValue > 0;
 
-  const benchmarks = portfolioData?.benchmarks || {
-    sp500: { name: 'S&P 500', ticker: 'SPX', changePercent: 19.16, alpha: 0.32 },
-    usStocks: { name: 'US Total Stock Market', ticker: 'VTI', changePercent: 18.85, alpha: 0.63 },
-    usBonds: { name: 'US Aggregate Bond Market', ticker: 'BND', changePercent: 4.82, alpha: 14.66 },
+  const benchmarks: {
+    sp500: BenchmarkSummary | null;
+    usStocks: BenchmarkSummary | null;
+    usBonds: BenchmarkSummary | null;
+  } = {
+    sp500: portfolioData?.benchmarks?.sp500 ?? null,
+    usStocks: portfolioData?.benchmarks?.usStocks ?? null,
+    usBonds: portfolioData?.benchmarks?.usBonds ?? null,
   };
+  const hasAnyBenchmark = Boolean(
+    benchmarks.sp500 || benchmarks.usStocks || benchmarks.usBonds,
+  );
 
   // Calculate SVG curve paths based on Growth Percentage (%) across active lines
   const svgGeometry = useMemo(() => {
     if (!history || history.length < 2) return null;
 
+    const toNullableNumber = (value: unknown): number | null =>
+      typeof value === 'number' && Number.isFinite(value) ? value : null;
+
     const portfolioValues = history.map((p: any) => Number(p.percent) || 0);
-    const sp500Values = history.map((p: any) => Number(p.sp500Percent) || 0);
-    const usStocksValues = history.map((p: any) => Number(p.usStocksPercent) || 0);
-    const usBondsValues = history.map((p: any) => Number(p.usBondsPercent) || 0);
+    const sp500Values: Array<number | null> = history.map((p: any) =>
+      toNullableNumber(p.sp500Percent),
+    );
+    const usStocksValues: Array<number | null> = history.map((p: any) =>
+      toNullableNumber(p.usStocksPercent),
+    );
+    const usBondsValues: Array<number | null> = history.map((p: any) =>
+      toNullableNumber(p.usBondsPercent),
+    );
 
     const allActiveValues = [...portfolioValues];
-    if (showSp500) allActiveValues.push(...sp500Values);
-    if (showUsStocks) allActiveValues.push(...usStocksValues);
-    if (showUsBonds) allActiveValues.push(...usBondsValues);
+    if (showSp500) {
+      for (const v of sp500Values) if (v !== null) allActiveValues.push(v);
+    }
+    if (showUsStocks) {
+      for (const v of usStocksValues) if (v !== null) allActiveValues.push(v);
+    }
+    if (showUsBonds) {
+      for (const v of usBondsValues) if (v !== null) allActiveValues.push(v);
+    }
 
     const rawMin = Math.min(...allActiveValues);
     const rawMax = Math.max(...allActiveValues);
@@ -143,11 +172,15 @@ export const InvestmentGraphWidget: React.FC<InvestmentGraphWidgetProps> = ({
     const zeroY =
       height - padding - ((0 - minVal) / valRange) * (height - padding * 2);
 
+    const xForIndex = (idx: number) =>
+      (idx / (history.length - 1)) * (width - padding * 2) + padding;
+    const yForPercent = (pct: number) =>
+      height - padding - ((pct - minVal) / valRange) * (height - padding * 2);
+
     const coords = history.map((p: any, idx: number) => {
-      const x = (idx / (history.length - 1)) * (width - padding * 2) + padding;
+      const x = xForIndex(idx);
       const pct = portfolioValues[idx];
-      const y =
-        height - padding - ((pct - minVal) / valRange) * (height - padding * 2);
+      const y = yForPercent(pct);
 
       let formattedDate = p.timestamp;
       try {
@@ -176,30 +209,6 @@ export const InvestmentGraphWidget: React.FC<InvestmentGraphWidgetProps> = ({
       };
     });
 
-    const sp500Coords = history.map((p: any, idx: number) => {
-      const x = (idx / (history.length - 1)) * (width - padding * 2) + padding;
-      const pct = sp500Values[idx];
-      const y =
-        height - padding - ((pct - minVal) / valRange) * (height - padding * 2);
-      return { x, y, percent: pct };
-    });
-
-    const usStocksCoords = history.map((p: any, idx: number) => {
-      const x = (idx / (history.length - 1)) * (width - padding * 2) + padding;
-      const pct = usStocksValues[idx];
-      const y =
-        height - padding - ((pct - minVal) / valRange) * (height - padding * 2);
-      return { x, y, percent: pct };
-    });
-
-    const usBondsCoords = history.map((p: any, idx: number) => {
-      const x = (idx / (history.length - 1)) * (width - padding * 2) + padding;
-      const pct = usBondsValues[idx];
-      const y =
-        height - padding - ((pct - minVal) / valRange) * (height - padding * 2);
-      return { x, y, percent: pct };
-    });
-
     const buildPath = (pts: Array<{ x: number; y: number }>) =>
       pts
         .map(
@@ -207,10 +216,27 @@ export const InvestmentGraphWidget: React.FC<InvestmentGraphWidgetProps> = ({
         )
         .join(' ');
 
+    const buildNullableSeriesPath = (values: Array<number | null>): string | null => {
+      const segments: string[] = [];
+      let validCount = 0;
+      let inSegment = false;
+      values.forEach((pct, idx) => {
+        if (pct === null) {
+          inSegment = false;
+          return;
+        }
+        validCount++;
+        const cmd = inSegment ? 'L' : 'M';
+        segments.push(`${cmd} ${xForIndex(idx).toFixed(1)} ${yForPercent(pct).toFixed(1)}`);
+        inSegment = true;
+      });
+      return validCount >= 2 ? segments.join(' ') : null;
+    };
+
     const linePath = buildPath(coords);
-    const sp500LinePath = buildPath(sp500Coords);
-    const usStocksLinePath = buildPath(usStocksCoords);
-    const usBondsLinePath = buildPath(usBondsCoords);
+    const sp500LinePath = buildNullableSeriesPath(sp500Values);
+    const usStocksLinePath = buildNullableSeriesPath(usStocksValues);
+    const usBondsLinePath = buildNullableSeriesPath(usBondsValues);
 
     const areaPath = `${linePath} L ${coords[coords.length - 1].x.toFixed(1)} ${height} L ${
       coords[0].x.toFixed(1)
@@ -223,9 +249,6 @@ export const InvestmentGraphWidget: React.FC<InvestmentGraphWidgetProps> = ({
       usStocksLinePath,
       usBondsLinePath,
       coords,
-      sp500Coords,
-      usStocksCoords,
-      usBondsCoords,
       width,
       height,
       zeroY,
@@ -279,9 +302,17 @@ export const InvestmentGraphWidget: React.FC<InvestmentGraphWidgetProps> = ({
                 </div>
 
                 {portfolioData?.totalUnrealizedGainPercent != null && (
-                  <div className="flex items-center gap-1.5 text-[11px] sm:text-xs text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2.5 sm:px-3 py-0.5 sm:py-1 rounded-full font-bold">
+                  <div
+                    className={`flex items-center gap-1.5 text-[11px] sm:text-xs px-2.5 sm:px-3 py-0.5 sm:py-1 rounded-full font-bold border ${
+                      portfolioData.totalUnrealizedGainPercent >= 0
+                        ? 'text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border-emerald-500/20'
+                        : 'text-rose-600 dark:text-rose-400 bg-rose-500/10 border-rose-500/20'
+                    }`}
+                  >
                     <span>
-                      All-Time: +{portfolioData.totalUnrealizedGainPercent}%
+                      All-Time:{' '}
+                      {portfolioData.totalUnrealizedGainPercent >= 0 ? '+' : ''}
+                      {portfolioData.totalUnrealizedGainPercent}%
                     </span>
                   </div>
                 )}
@@ -336,43 +367,49 @@ export const InvestmentGraphWidget: React.FC<InvestmentGraphWidgetProps> = ({
           </div>
 
           {/* S&P 500 Toggle */}
-          <button
-            onClick={() => setShowSp500(!showSp500)}
-            className={`inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-lg text-xs font-semibold transition-all border cursor-pointer ${
-              showSp500
-                ? 'bg-sky-500/15 text-sky-600 dark:text-sky-400 border-sky-500/30 shadow-sm'
-                : 'bg-slate-100 dark:bg-slate-900/60 text-slate-600 dark:text-slate-500 border-slate-200 dark:border-slate-800 hover:text-slate-900 dark:hover:text-slate-300'
-            }`}
-          >
-            <span className={`w-2 h-2 rounded-full ${showSp500 ? 'bg-sky-500' : 'bg-slate-400 dark:bg-slate-600'}`} />
-            <span>S&P 500 ({benchmarks.sp500.changePercent >= 0 ? '+' : ''}{benchmarks.sp500.changePercent.toFixed(2)}%)</span>
-          </button>
+          {benchmarks.sp500 && (
+            <button
+              onClick={() => setShowSp500(!showSp500)}
+              className={`inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-lg text-xs font-semibold transition-all border cursor-pointer ${
+                showSp500
+                  ? 'bg-sky-500/15 text-sky-600 dark:text-sky-400 border-sky-500/30 shadow-sm'
+                  : 'bg-slate-100 dark:bg-slate-900/60 text-slate-600 dark:text-slate-500 border-slate-200 dark:border-slate-800 hover:text-slate-900 dark:hover:text-slate-300'
+              }`}
+            >
+              <span className={`w-2 h-2 rounded-full ${showSp500 ? 'bg-sky-500' : 'bg-slate-400 dark:bg-slate-600'}`} />
+              <span>S&P 500 ({benchmarks.sp500.changePercent >= 0 ? '+' : ''}{benchmarks.sp500.changePercent.toFixed(2)}%)</span>
+            </button>
+          )}
 
           {/* US Stocks Toggle */}
-          <button
-            onClick={() => setShowUsStocks(!showUsStocks)}
-            className={`inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-lg text-xs font-semibold transition-all border cursor-pointer ${
-              showUsStocks
-                ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30 shadow-sm'
-                : 'bg-slate-100 dark:bg-slate-900/60 text-slate-600 dark:text-slate-500 border-slate-200 dark:border-slate-800 hover:text-slate-900 dark:hover:text-slate-300'
-            }`}
-          >
-            <span className={`w-2 h-2 rounded-full ${showUsStocks ? 'bg-amber-500' : 'bg-slate-400 dark:bg-slate-600'}`} />
-            <span>US Stocks ({benchmarks.usStocks.changePercent >= 0 ? '+' : ''}{benchmarks.usStocks.changePercent.toFixed(2)}%)</span>
-          </button>
+          {benchmarks.usStocks && (
+            <button
+              onClick={() => setShowUsStocks(!showUsStocks)}
+              className={`inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-lg text-xs font-semibold transition-all border cursor-pointer ${
+                showUsStocks
+                  ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30 shadow-sm'
+                  : 'bg-slate-100 dark:bg-slate-900/60 text-slate-600 dark:text-slate-500 border-slate-200 dark:border-slate-800 hover:text-slate-900 dark:hover:text-slate-300'
+              }`}
+            >
+              <span className={`w-2 h-2 rounded-full ${showUsStocks ? 'bg-amber-500' : 'bg-slate-400 dark:bg-slate-600'}`} />
+              <span>US Stocks ({benchmarks.usStocks.changePercent >= 0 ? '+' : ''}{benchmarks.usStocks.changePercent.toFixed(2)}%)</span>
+            </button>
+          )}
 
           {/* US Bonds Toggle */}
-          <button
-            onClick={() => setShowUsBonds(!showUsBonds)}
-            className={`inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-lg text-xs font-semibold transition-all border cursor-pointer ${
-              showUsBonds
-                ? 'bg-violet-500/15 text-violet-600 dark:text-violet-400 border-violet-500/30 shadow-sm'
-                : 'bg-slate-100 dark:bg-slate-900/60 text-slate-600 dark:text-slate-500 border-slate-200 dark:border-slate-800 hover:text-slate-900 dark:hover:text-slate-300'
-            }`}
-          >
-            <span className={`w-2 h-2 rounded-full ${showUsBonds ? 'bg-violet-500' : 'bg-slate-400 dark:bg-slate-600'}`} />
-            <span>US Bonds ({benchmarks.usBonds.changePercent >= 0 ? '+' : ''}{benchmarks.usBonds.changePercent.toFixed(2)}%)</span>
-          </button>
+          {benchmarks.usBonds && (
+            <button
+              onClick={() => setShowUsBonds(!showUsBonds)}
+              className={`inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-lg text-xs font-semibold transition-all border cursor-pointer ${
+                showUsBonds
+                  ? 'bg-violet-500/15 text-violet-600 dark:text-violet-400 border-violet-500/30 shadow-sm'
+                  : 'bg-slate-100 dark:bg-slate-900/60 text-slate-600 dark:text-slate-500 border-slate-200 dark:border-slate-800 hover:text-slate-900 dark:hover:text-slate-300'
+              }`}
+            >
+              <span className={`w-2 h-2 rounded-full ${showUsBonds ? 'bg-violet-500' : 'bg-slate-400 dark:bg-slate-600'}`} />
+              <span>US Bonds ({benchmarks.usBonds.changePercent >= 0 ? '+' : ''}{benchmarks.usBonds.changePercent.toFixed(2)}%)</span>
+            </button>
+          )}
         </div>
       )}
 
@@ -382,7 +419,7 @@ export const InvestmentGraphWidget: React.FC<InvestmentGraphWidgetProps> = ({
           <div className="w-full h-full flex items-center justify-center">
             <Loader2 className="w-6 h-6 text-indigo-400 animate-spin" />
           </div>
-        ) : !hasInvestments || !svgGeometry ? (
+        ) : !hasInvestments ? (
           <div className="w-full h-full flex flex-col items-center justify-center text-center p-4 border border-dashed border-slate-800 rounded-xl bg-slate-950/30">
             <div className="w-9 h-9 rounded-xl bg-slate-900 border border-slate-800 flex items-center justify-center text-slate-500 mb-2">
               <Landmark className="w-4 h-4 text-indigo-400" />
@@ -392,6 +429,18 @@ export const InvestmentGraphWidget: React.FC<InvestmentGraphWidgetProps> = ({
             </div>
             <p className="text-[11px] text-slate-500 max-w-xs mt-0.5">
               Connect a Fidelity, Schwab, or Vanguard account via Plaid to see your live portfolio growth.
+            </p>
+          </div>
+        ) : !svgGeometry ? (
+          <div className="w-full h-full flex flex-col items-center justify-center text-center p-4 border border-dashed border-slate-800 rounded-xl bg-slate-950/30">
+            <div className="w-9 h-9 rounded-xl bg-slate-900 border border-slate-800 flex items-center justify-center text-slate-500 mb-2">
+              <TrendingUp className="w-4 h-4 text-emerald-400" />
+            </div>
+            <div className="text-xs font-semibold text-slate-300">
+              Building Portfolio History
+            </div>
+            <p className="text-[11px] text-slate-500 max-w-xs mt-0.5">
+              Daily portfolio snapshots are being recorded. Check back once multiple days of data are available.
             </p>
           </div>
         ) : (
@@ -444,7 +493,7 @@ export const InvestmentGraphWidget: React.FC<InvestmentGraphWidgetProps> = ({
               <path d={svgGeometry.areaPath} fill="url(#invGradient)" />
 
               {/* Benchmark: S&P 500 dashed line */}
-              {showSp500 && (
+              {showSp500 && svgGeometry.sp500LinePath && (
                 <path
                   d={svgGeometry.sp500LinePath}
                   fill="none"
@@ -458,7 +507,7 @@ export const InvestmentGraphWidget: React.FC<InvestmentGraphWidgetProps> = ({
               )}
 
               {/* Benchmark: US Total Stocks dashed line */}
-              {showUsStocks && (
+              {showUsStocks && svgGeometry.usStocksLinePath && (
                 <path
                   d={svgGeometry.usStocksLinePath}
                   fill="none"
@@ -472,7 +521,7 @@ export const InvestmentGraphWidget: React.FC<InvestmentGraphWidgetProps> = ({
               )}
 
               {/* Benchmark: US Bonds dashed line */}
-              {showUsBonds && (
+              {showUsBonds && svgGeometry.usBondsLinePath && (
                 <path
                   d={svgGeometry.usBondsLinePath}
                   fill="none"
@@ -587,84 +636,96 @@ export const InvestmentGraphWidget: React.FC<InvestmentGraphWidgetProps> = ({
 
       {/* Benchmark Comparison Stats Cards */}
       {hasInvestments && (
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-4 pt-4 border-t border-slate-200/80 dark:border-slate-800/80">
-          {/* S&P 500 Card */}
-          <div
-            onClick={() => setShowSp500(!showSp500)}
-            className={`p-3 rounded-xl border cursor-pointer transition-all ${
-              showSp500
-                ? 'bg-sky-50 dark:bg-sky-950/20 border-sky-300 dark:border-sky-500/30 hover:border-sky-400 dark:hover:border-sky-500/50'
-                : 'bg-slate-100/60 dark:bg-slate-900/40 border-slate-200 dark:border-slate-800/60 opacity-60 hover:opacity-100'
-            }`}
-          >
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-sky-600 dark:text-sky-400 flex items-center gap-1.5">
-                <span className={`w-2 h-2 rounded-full ${showSp500 ? 'bg-sky-500' : 'bg-slate-400 dark:bg-slate-600'}`} />
-                S&P 500 ({benchmarks.sp500.ticker})
-              </span>
-              <span className="text-xs font-bold text-sky-700 dark:text-sky-300">
-                {benchmarks.sp500.changePercent >= 0 ? '+' : ''}{benchmarks.sp500.changePercent.toFixed(2)}%
-              </span>
-            </div>
-            <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 flex items-center justify-between">
-              <span>vs Portfolio:</span>
-              <span className={benchmarks.sp500.alpha >= 0 ? 'text-emerald-600 dark:text-emerald-400 font-semibold' : 'text-rose-600 dark:text-rose-400 font-semibold'}>
-                {benchmarks.sp500.alpha >= 0 ? `+${benchmarks.sp500.alpha.toFixed(2)}% alpha` : `${benchmarks.sp500.alpha.toFixed(2)}%`}
-              </span>
-            </div>
-          </div>
+        <div className="mt-4 pt-4 border-t border-slate-200/80 dark:border-slate-800/80">
+          {hasAnyBenchmark ? (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {benchmarks.sp500 && (
+                <div
+                  onClick={() => setShowSp500(!showSp500)}
+                  className={`p-3 rounded-xl border cursor-pointer transition-all ${
+                    showSp500
+                      ? 'bg-sky-50 dark:bg-sky-950/20 border-sky-300 dark:border-sky-500/30 hover:border-sky-400 dark:hover:border-sky-500/50'
+                      : 'bg-slate-100/60 dark:bg-slate-900/40 border-slate-200 dark:border-slate-800/60 opacity-60 hover:opacity-100'
+                  }`}
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold text-sky-600 dark:text-sky-400 flex items-center gap-1.5">
+                      <span className={`w-2 h-2 rounded-full ${showSp500 ? 'bg-sky-500' : 'bg-slate-400 dark:bg-slate-600'}`} />
+                      S&P 500 ({benchmarks.sp500.ticker})
+                    </span>
+                    <span className="text-xs font-bold text-sky-700 dark:text-sky-300">
+                      {benchmarks.sp500.changePercent >= 0 ? '+' : ''}{benchmarks.sp500.changePercent.toFixed(2)}%
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 flex items-center justify-between">
+                    <span>vs Portfolio:</span>
+                    <span className={benchmarks.sp500.alpha >= 0 ? 'text-emerald-600 dark:text-emerald-400 font-semibold' : 'text-rose-600 dark:text-rose-400 font-semibold'}>
+                      {benchmarks.sp500.alpha >= 0 ? `+${benchmarks.sp500.alpha.toFixed(2)}% alpha` : `${benchmarks.sp500.alpha.toFixed(2)}%`}
+                    </span>
+                  </div>
+                </div>
+              )}
 
-          {/* US Total Stocks Card */}
-          <div
-            onClick={() => setShowUsStocks(!showUsStocks)}
-            className={`p-3 rounded-xl border cursor-pointer transition-all ${
-              showUsStocks
-                ? 'bg-amber-50 dark:bg-amber-950/20 border-amber-300 dark:border-amber-500/30 hover:border-amber-400 dark:hover:border-amber-500/50'
-                : 'bg-slate-100/60 dark:bg-slate-900/40 border-slate-200 dark:border-slate-800/60 opacity-60 hover:opacity-100'
-            }`}
-          >
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-amber-600 dark:text-amber-400 flex items-center gap-1.5">
-                <span className={`w-2 h-2 rounded-full ${showUsStocks ? 'bg-amber-500' : 'bg-slate-400 dark:bg-slate-600'}`} />
-                US Stocks ({benchmarks.usStocks.ticker})
-              </span>
-              <span className="text-xs font-bold text-amber-700 dark:text-amber-300">
-                {benchmarks.usStocks.changePercent >= 0 ? '+' : ''}{benchmarks.usStocks.changePercent.toFixed(2)}%
-              </span>
-            </div>
-            <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 flex items-center justify-between">
-              <span>vs Portfolio:</span>
-              <span className={benchmarks.usStocks.alpha >= 0 ? 'text-emerald-600 dark:text-emerald-400 font-semibold' : 'text-rose-600 dark:text-rose-400 font-semibold'}>
-                {benchmarks.usStocks.alpha >= 0 ? `+${benchmarks.usStocks.alpha.toFixed(2)}% alpha` : `${benchmarks.usStocks.alpha.toFixed(2)}%`}
-              </span>
-            </div>
-          </div>
+              {benchmarks.usStocks && (
+                <div
+                  onClick={() => setShowUsStocks(!showUsStocks)}
+                  className={`p-3 rounded-xl border cursor-pointer transition-all ${
+                    showUsStocks
+                      ? 'bg-amber-50 dark:bg-amber-950/20 border-amber-300 dark:border-amber-500/30 hover:border-amber-400 dark:hover:border-amber-500/50'
+                      : 'bg-slate-100/60 dark:bg-slate-900/40 border-slate-200 dark:border-slate-800/60 opacity-60 hover:opacity-100'
+                  }`}
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold text-amber-600 dark:text-amber-400 flex items-center gap-1.5">
+                      <span className={`w-2 h-2 rounded-full ${showUsStocks ? 'bg-amber-500' : 'bg-slate-400 dark:bg-slate-600'}`} />
+                      US Stocks ({benchmarks.usStocks.ticker})
+                    </span>
+                    <span className="text-xs font-bold text-amber-700 dark:text-amber-300">
+                      {benchmarks.usStocks.changePercent >= 0 ? '+' : ''}{benchmarks.usStocks.changePercent.toFixed(2)}%
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 flex items-center justify-between">
+                    <span>vs Portfolio:</span>
+                    <span className={benchmarks.usStocks.alpha >= 0 ? 'text-emerald-600 dark:text-emerald-400 font-semibold' : 'text-rose-600 dark:text-rose-400 font-semibold'}>
+                      {benchmarks.usStocks.alpha >= 0 ? `+${benchmarks.usStocks.alpha.toFixed(2)}% alpha` : `${benchmarks.usStocks.alpha.toFixed(2)}%`}
+                    </span>
+                  </div>
+                </div>
+              )}
 
-          {/* US Bonds Card */}
-          <div
-            onClick={() => setShowUsBonds(!showUsBonds)}
-            className={`p-3 rounded-xl border cursor-pointer transition-all ${
-              showUsBonds
-                ? 'bg-violet-50 dark:bg-violet-950/20 border-violet-300 dark:border-violet-500/30 hover:border-violet-400 dark:hover:border-violet-500/50'
-                : 'bg-slate-100/60 dark:bg-slate-900/40 border-slate-200 dark:border-slate-800/60 opacity-60 hover:opacity-100'
-            }`}
-          >
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-violet-600 dark:text-violet-400 flex items-center gap-1.5">
-                <span className={`w-2 h-2 rounded-full ${showUsBonds ? 'bg-violet-500' : 'bg-slate-400 dark:bg-slate-600'}`} />
-                US Bonds ({benchmarks.usBonds.ticker})
-              </span>
-              <span className="text-xs font-bold text-violet-700 dark:text-violet-300">
-                {benchmarks.usBonds.changePercent >= 0 ? '+' : ''}{benchmarks.usBonds.changePercent.toFixed(2)}%
-              </span>
+              {benchmarks.usBonds && (
+                <div
+                  onClick={() => setShowUsBonds(!showUsBonds)}
+                  className={`p-3 rounded-xl border cursor-pointer transition-all ${
+                    showUsBonds
+                      ? 'bg-violet-50 dark:bg-violet-950/20 border-violet-300 dark:border-violet-500/30 hover:border-violet-400 dark:hover:border-violet-500/50'
+                      : 'bg-slate-100/60 dark:bg-slate-900/40 border-slate-200 dark:border-slate-800/60 opacity-60 hover:opacity-100'
+                  }`}
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold text-violet-600 dark:text-violet-400 flex items-center gap-1.5">
+                      <span className={`w-2 h-2 rounded-full ${showUsBonds ? 'bg-violet-500' : 'bg-slate-400 dark:bg-slate-600'}`} />
+                      US Bonds ({benchmarks.usBonds.ticker})
+                    </span>
+                    <span className="text-xs font-bold text-violet-700 dark:text-violet-300">
+                      {benchmarks.usBonds.changePercent >= 0 ? '+' : ''}{benchmarks.usBonds.changePercent.toFixed(2)}%
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 flex items-center justify-between">
+                    <span>vs Portfolio:</span>
+                    <span className={benchmarks.usBonds.alpha >= 0 ? 'text-emerald-600 dark:text-emerald-400 font-semibold' : 'text-rose-600 dark:text-rose-400 font-semibold'}>
+                      {benchmarks.usBonds.alpha >= 0 ? `+${benchmarks.usBonds.alpha.toFixed(2)}% alpha` : `${benchmarks.usBonds.alpha.toFixed(2)}%`}
+                    </span>
+                  </div>
+                </div>
+              )}
             </div>
-            <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 flex items-center justify-between">
-              <span>vs Portfolio:</span>
-              <span className={benchmarks.usBonds.alpha >= 0 ? 'text-emerald-600 dark:text-emerald-400 font-semibold' : 'text-rose-600 dark:text-rose-400 font-semibold'}>
-                {benchmarks.usBonds.alpha >= 0 ? `+${benchmarks.usBonds.alpha.toFixed(2)}% alpha` : `${benchmarks.usBonds.alpha.toFixed(2)}%`}
-              </span>
-            </div>
-          </div>
+          ) : (
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Market benchmarks (S&amp;P 500, US Stocks, US Bonds) require{' '}
+              <code className="font-mono text-[11px]">POLYGON_API_KEY</code>.
+            </p>
+          )}
         </div>
       )}
     </div>

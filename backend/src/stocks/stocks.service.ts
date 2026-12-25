@@ -8,10 +8,46 @@ import {
   portfolioSnapshots,
   transactions,
   investmentTransactions,
-  NewPortfolioSnapshotRow,
 } from '@lunaria/db';
-import { desc, asc, eq, and, gte, sql } from 'drizzle-orm';
+import { desc, asc, eq, and, gte, lte, sql } from 'drizzle-orm';
 import { DATABASE_TOKEN } from '../database/database.module.js';
+
+export interface BenchmarkSummary {
+  name: string;
+  ticker: string;
+  changePercent: number;
+  alpha: number;
+}
+
+export interface PortfolioBenchmarks {
+  sp500: BenchmarkSummary | null;
+  usStocks: BenchmarkSummary | null;
+  usBonds: BenchmarkSummary | null;
+}
+
+export interface PortfolioHistoryPoint {
+  timestamp: string;
+  value: number;
+  percent: number;
+  sp500Percent: number | null;
+  usStocksPercent: number | null;
+  usBondsPercent: number | null;
+}
+
+interface BenchmarkDefinition {
+  key: keyof PortfolioBenchmarks;
+  name: string;
+  ticker: string;
+}
+
+const BENCHMARK_DEFINITIONS: readonly BenchmarkDefinition[] = [
+  { key: 'sp500', name: 'S&P 500', ticker: 'SPY' },
+  { key: 'usStocks', name: 'US Total Stock Market', ticker: 'VTI' },
+  { key: 'usBonds', name: 'US Aggregate Bond Market', ticker: 'BND' },
+] as const;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const MAX_HISTORY_POINTS = 90;
 
 @Injectable()
 export class StocksService {
@@ -125,14 +161,8 @@ export class StocksService {
       )
       .orderBy(asc(investmentTransactions.date));
 
-    // If no holdings and no transactions exist, fallback to random walk
     if (holdings.length === 0 && txs.length === 0) {
-      await this.backfillHistoricalSnapshotsRandomWalk(
-        userId,
-        accountId,
-        currentBalance,
-        days,
-      );
+      await this.recordDailySnapshot(userId, accountId, currentBalance, todayStr);
       return;
     }
 
@@ -264,70 +294,193 @@ export class StocksService {
     );
   }
 
-  private async backfillHistoricalSnapshotsRandomWalk(
-    userId: string,
-    accountId: string,
-    currentBalance: number,
-    days: number = 730,
-  ) {
-    const today = new Date();
-    const rowsToInsert: NewPortfolioSnapshotRow[] = [];
+  private round2(value: number): number {
+    return Math.round(value * 100) / 100;
+  }
 
-    let seed = 0;
-    for (let i = 0; i < accountId.length; i++) {
-      seed = (seed * 31 + accountId.charCodeAt(i)) | 0;
+  private daysBetween(earlierDateStr: string, laterDateStr: string): number {
+    const earlier = new Date(`${earlierDateStr}T00:00:00.000Z`).getTime();
+    const later = new Date(`${laterDateStr}T00:00:00.000Z`).getTime();
+    return (later - earlier) / DAY_MS;
+  }
+
+  private getPolygonApiKey(): string | null {
+    const raw = this.config.get<string>('POLYGON_API_KEY')?.trim();
+    if (!raw || raw === 'your_polygon_api_key') {
+      return null;
     }
-    const pseudoRandom = () => {
-      seed = (seed * 1664525 + 1013904223) | 0;
-      return (seed >>> 0) / 4294967296;
-    };
+    return raw;
+  }
 
-    const dailyDrift = 0.095 / 252;
-    const dailyVol = 0.0075;
-
-    const dailyBalances: { date: string; balance: number }[] = [];
-    let runningBalance = currentBalance;
-
-    for (let i = 0; i < days; i++) {
-      const d = new Date(today.getTime() - i * 24 * 60 * 60 * 1000);
-      const dateStr = d.toISOString().split('T')[0];
-
-      dailyBalances.push({
-        date: dateStr,
-        balance: Math.max(1, Math.round(runningBalance * 100) / 100),
-      });
-
-      const u1 = Math.max(1e-6, pseudoRandom());
-      const u2 = pseudoRandom();
-      const z = Math.sqrt(-2.0 * Math.log(u1)) * Math.cos(2.0 * Math.PI * u2);
-
-      const dailyReturn = dailyDrift + dailyVol * z;
-      runningBalance = runningBalance / (1 + dailyReturn);
+  private downsampleSeries<T>(series: T[], maxPoints = MAX_HISTORY_POINTS): T[] {
+    if (series.length <= maxPoints) {
+      return series;
     }
-
-    for (const item of dailyBalances.reverse()) {
-      rowsToInsert.push({
-        userId,
-        accountId,
-        date: item.date,
-        balance: item.balance,
-        source: 'plaid',
-      });
-    }
-
-    if (rowsToInsert.length > 0) {
-      for (let i = 0; i < rowsToInsert.length; i += 100) {
-        const batch = rowsToInsert.slice(i, i + 100);
-        await this.db
-          .insert(portfolioSnapshots)
-          .values(batch)
-          .onConflictDoNothing();
+    const result: T[] = [];
+    const lastIdx = series.length - 1;
+    const segments = maxPoints - 1;
+    let lastPickedIdx = -1;
+    for (let i = 0; i < maxPoints; i++) {
+      const idx = i === maxPoints - 1 ? lastIdx : Math.round((i * lastIdx) / segments);
+      if (idx > lastPickedIdx) {
+        result.push(series[idx]);
+        lastPickedIdx = idx;
       }
+    }
+    return result;
+  }
+
+  private async fetchBenchmarkDailyCloses(
+    ticker: string,
+    startDate: string,
+    endDate: string,
+  ): Promise<Map<string, number> | null> {
+    const startTs = new Date(`${startDate}T00:00:00.000Z`);
+    const endTs = new Date(`${endDate}T23:59:59.999Z`);
+
+    const cachedRows = await this.db
+      .select({
+        time: priceSnapshots.time,
+        price: priceSnapshots.price,
+      })
+      .from(priceSnapshots)
+      .where(
+        and(
+          eq(priceSnapshots.ticker, ticker),
+          gte(priceSnapshots.time, startTs),
+          lte(priceSnapshots.time, endTs),
+        ),
+      )
+      .orderBy(asc(priceSnapshots.time));
+
+    const priceByDate = new Map<string, number>();
+    for (const row of cachedRows) {
+      const price = Number(row.price);
+      if (!Number.isFinite(price) || price <= 0) continue;
+      const dateStr = (row.time instanceof Date ? row.time : new Date(row.time))
+        .toISOString()
+        .split('T')[0];
+      priceByDate.set(dateStr, price);
+    }
+
+    const cachedDates = [...priceByDate.keys()].sort();
+    const isStale =
+      cachedDates.length === 0 ||
+      this.daysBetween(startDate, cachedDates[0]) > 7 ||
+      this.daysBetween(cachedDates[cachedDates.length - 1], endDate) > 3;
+
+    if (!isStale) {
+      return priceByDate;
+    }
+
+    const apiKey = this.getPolygonApiKey();
+    if (!apiKey) {
+      return priceByDate.size > 0 ? priceByDate : null;
+    }
+
+    const url = `https://api.polygon.io/v2/aggs/ticker/${encodeURIComponent(
+      ticker,
+    )}/range/1/day/${startDate}/${endDate}?adjusted=true&sort=asc&limit=50000&apiKey=${encodeURIComponent(
+      apiKey,
+    )}`;
+
+    try {
+      const response = await fetch(url);
+      if (!response.ok) {
+        this.logger.warn(
+          `Polygon benchmark fetch failed for ${ticker} (${startDate}..${endDate}): HTTP ${response.status}`,
+        );
+        return priceByDate.size > 0 ? priceByDate : null;
+      }
+
+      const payload = (await response.json()) as {
+        results?: Array<{ t?: unknown; c?: unknown }>;
+      };
+      const results = Array.isArray(payload?.results) ? payload.results : [];
+      if (results.length === 0) {
+        return priceByDate.size > 0 ? priceByDate : null;
+      }
+
+      const newRowsToPersist: Array<{
+        time: Date;
+        ticker: string;
+        price: number;
+        source: string;
+      }> = [];
+
+      for (const bar of results) {
+        if (typeof bar.t !== 'number' || typeof bar.c !== 'number' || bar.c <= 0) {
+          continue;
+        }
+        const dateStr = new Date(bar.t).toISOString().split('T')[0];
+        if (!priceByDate.has(dateStr)) {
+          newRowsToPersist.push({
+            time: new Date(`${dateStr}T00:00:00.000Z`),
+            ticker,
+            price: bar.c,
+            source: 'polygon',
+          });
+        }
+        priceByDate.set(dateStr, bar.c);
+      }
+
+      if (newRowsToPersist.length > 0) {
+        for (let i = 0; i < newRowsToPersist.length; i += 100) {
+          await this.db
+            .insert(priceSnapshots)
+            .values(newRowsToPersist.slice(i, i + 100));
+        }
+      }
+
+      return priceByDate.size > 0 ? priceByDate : null;
+    } catch (error) {
+      this.logger.warn(
+        `Polygon benchmark fetch error for ${ticker}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return priceByDate.size > 0 ? priceByDate : null;
     }
   }
 
+  private alignBenchmarkReturns(
+    historyDates: string[],
+    priceByDate: Map<string, number> | null,
+  ): number[] | null {
+    if (!priceByDate || priceByDate.size === 0 || historyDates.length === 0) {
+      return null;
+    }
+
+    const sortedBarDates = [...priceByDate.keys()].sort();
+    let baselineClose: number | null = null;
+    for (const barDate of sortedBarDates) {
+      if (barDate <= historyDates[0]) {
+        baselineClose = priceByDate.get(barDate) ?? null;
+      } else {
+        break;
+      }
+    }
+    if (baselineClose === null) {
+      baselineClose = priceByDate.get(sortedBarDates[0]) ?? null;
+    }
+    if (!baselineClose || baselineClose <= 0) {
+      return null;
+    }
+
+    const percents: number[] = [];
+    let barIdx = 0;
+    let currentClose = baselineClose;
+
+    for (const dateStr of historyDates) {
+      while (barIdx < sortedBarDates.length && sortedBarDates[barIdx] <= dateStr) {
+        currentClose = priceByDate.get(sortedBarDates[barIdx])!;
+        barIdx++;
+      }
+      percents.push(this.round2(((currentClose - baselineClose) / baselineClose) * 100));
+    }
+
+    return percents;
+  }
+
   async getPortfolioHistory(userId: string, timeframe: string = '1Y') {
-    // 1. Calculate actual tracked investment balance from non-hidden connected accounts
     const investAccounts = await this.db
       .select()
       .from(accounts)
@@ -339,12 +492,10 @@ export class StocksService {
         ),
       );
 
-    const actualInvestmentTotal = investAccounts.reduce(
-      (sum, a) => sum + (Number(a.currentBalance) || 0),
-      0,
+    const actualInvestmentTotal = this.round2(
+      investAccounts.reduce((sum, a) => sum + (Number(a.currentBalance) || 0), 0),
     );
 
-    // If user has no active investment accounts linked, return clean zero state
     if (investAccounts.length === 0 || actualInvestmentTotal === 0) {
       return {
         timeframe,
@@ -354,13 +505,17 @@ export class StocksService {
         changePercent: 0,
         hasInvestments: false,
         accounts: [],
-        history: [],
+        benchmarks: {
+          sp500: null,
+          usStocks: null,
+          usBonds: null,
+        } satisfies PortfolioBenchmarks,
+        history: [] as PortfolioHistoryPoint[],
       };
     }
 
     const todayStr = new Date().toISOString().split('T')[0];
 
-    // Query earliest transaction date found by Plaid for this user
     const earliestTx = await this.db
       .select({ minDate: sql<string>`min(${investmentTransactions.date})` })
       .from(investmentTransactions)
@@ -372,10 +527,9 @@ export class StocksService {
 
     if (earliestPlaidDateStr) {
       const earliestTime = new Date(earliestPlaidDateStr).getTime();
-      maxPlaidDays = Math.max(30, Math.round((nowTime - earliestTime) / (1000 * 60 * 60 * 24)));
+      maxPlaidDays = Math.max(30, Math.round((nowTime - earliestTime) / DAY_MS));
     }
 
-    // Only include timeframes that Plaid has enough data for (3Y requires >= 1095 days, 5Y requires >= 1825 days)
     const availableTimeframes: string[] = ['1M'];
     if (maxPlaidDays >= 90) availableTimeframes.push('3M');
     if (maxPlaidDays >= 180) availableTimeframes.push('6M');
@@ -384,14 +538,12 @@ export class StocksService {
     if (maxPlaidDays >= 1825) availableTimeframes.push('5Y');
     availableTimeframes.push('ALL');
 
-    // If requested timeframe is not supported by Plaid's history, fallback to 1Y or ALL
     const activeTimeframe = availableTimeframes.includes(timeframe)
       ? timeframe
       : availableTimeframes.includes('1Y')
       ? '1Y'
       : 'ALL';
 
-    // Determine timeframe span: 'ALL' goes back exactly as long as Plaid found history
     const daysInTimeframe =
       activeTimeframe === '1M' ? 30 :
       activeTimeframe === '3M' ? 90 :
@@ -405,7 +557,6 @@ export class StocksService {
     cutoffDate.setDate(cutoffDate.getDate() - daysInTimeframe);
     const cutoffDateStr = cutoffDate.toISOString().split('T')[0];
 
-    // For each active investment account, ensure today's snapshot exists and verify historical coverage in parallel
     await Promise.all(
       investAccounts.map(async (acc) => {
         const balance = Number(acc.currentBalance) || 0;
@@ -433,7 +584,27 @@ export class StocksService {
       }),
     );
 
-    const userHoldings = await this.getHoldings(userId);
+    const [userHoldings, rawSnapshots] = await Promise.all([
+      this.getHoldings(userId),
+      this.db
+        .select({
+          date: portfolioSnapshots.date,
+          total: sql<number>`sum(${portfolioSnapshots.balance})`,
+        })
+        .from(portfolioSnapshots)
+        .innerJoin(accounts, eq(portfolioSnapshots.accountId, accounts.id))
+        .where(
+          and(
+            eq(portfolioSnapshots.userId, userId),
+            eq(accounts.type, 'investment'),
+            eq(accounts.isHidden, false),
+            gte(portfolioSnapshots.date, cutoffDateStr),
+          ),
+        )
+        .groupBy(portfolioSnapshots.date)
+        .orderBy(asc(portfolioSnapshots.date)),
+    ]);
+
     let totalCostBasis = 0;
     let totalHoldingsValue = 0;
     for (const h of userHoldings) {
@@ -444,354 +615,103 @@ export class StocksService {
     }
     const totalUnrealizedGain =
       totalCostBasis > 0
-        ? Math.round((totalHoldingsValue - totalCostBasis) * 100) / 100
+        ? this.round2(totalHoldingsValue - totalCostBasis)
         : 0;
     const totalUnrealizedGainPercent =
       totalCostBasis > 0
         ? Math.round(((totalHoldingsValue - totalCostBasis) / totalCostBasis) * 1000) / 10
         : 0;
 
+    const dailySeries: Array<{ date: string; value: number }> =
+      rawSnapshots.length > 0
+        ? rawSnapshots.map((row) => ({
+            date: row.date,
+            value: this.round2(Number(row.total) || 0),
+          }))
+        : [{ date: todayStr, value: actualInvestmentTotal }];
 
-    // Calculate actual holding-weighted portfolio return for the requested timeframe
-    const targetReturnPercent = await this.calculateHoldingWeightedReturn(
-      userId,
-      userHoldings,
-      activeTimeframe,
-      daysInTimeframe,
-      totalUnrealizedGainPercent,
+    const firstPositiveIdx = dailySeries.findIndex((pt) => pt.value > 0);
+    const effectiveSeries =
+      firstPositiveIdx >= 0 ? dailySeries.slice(firstPositiveIdx) : dailySeries;
+
+    const sampledSeries = this.downsampleSeries(effectiveSeries, MAX_HISTORY_POINTS);
+
+    const startingValue =
+      effectiveSeries.length > 0 && effectiveSeries[0].value > 0
+        ? effectiveSeries[0].value
+        : 0;
+    const currentValue = actualInvestmentTotal;
+    const changeAmount = this.round2(currentValue - startingValue);
+    const changePercent =
+      startingValue > 0
+        ? this.round2(((currentValue - startingValue) / startingValue) * 100)
+        : 0;
+
+    const historyDates = sampledSeries.map((pt) => pt.date);
+    const startDate = historyDates[0];
+    const endDate = historyDates[historyDates.length - 1];
+
+    const benchmarkSeriesList = await Promise.all(
+      BENCHMARK_DEFINITIONS.map(async (def) => {
+        const closes = await this.fetchBenchmarkDailyCloses(def.ticker, startDate, endDate);
+        const percents = this.alignBenchmarkReturns(historyDates, closes);
+        return { def, percents };
+      }),
     );
 
-    const trajectory = this.generatePercentageTrajectory(
-      daysInTimeframe,
-      targetReturnPercent,
-      userId,
-      activeTimeframe,
-    );
+    const benchmarkPercentsByKey: Record<keyof PortfolioBenchmarks, number[] | null> = {
+      sp500: null,
+      usStocks: null,
+      usBonds: null,
+    };
+    const benchmarks: PortfolioBenchmarks = {
+      sp500: null,
+      usStocks: null,
+      usBonds: null,
+    };
 
-    // Benchmark calculations
-    const sp500Return =
-      activeTimeframe === '5Y' ? 85.20 :
-      activeTimeframe === '3Y' ? 34.50 :
-      activeTimeframe === '1Y' ? 19.16 :
-      activeTimeframe === '6M' ? 12.70 :
-      activeTimeframe === '3M' ? 2.40 :
-      activeTimeframe === '1M' ? 0.45 :
-      Math.round((maxPlaidDays / 365) * 16.5 * 100) / 100;
+    for (const { def, percents } of benchmarkSeriesList) {
+      benchmarkPercentsByKey[def.key] = percents;
+      if (percents && percents.length > 0) {
+        const benchChangePercent = percents[percents.length - 1];
+        benchmarks[def.key] = {
+          name: def.name,
+          ticker: def.ticker,
+          changePercent: benchChangePercent,
+          alpha: this.round2(changePercent - benchChangePercent),
+        };
+      }
+    }
 
-    const usStocksReturn =
-      activeTimeframe === '5Y' ? 78.60 :
-      activeTimeframe === '3Y' ? 31.20 :
-      activeTimeframe === '1Y' ? 18.85 :
-      activeTimeframe === '6M' ? 12.20 :
-      activeTimeframe === '3M' ? 2.10 :
-      activeTimeframe === '1M' ? 0.28 :
-      Math.round((maxPlaidDays / 365) * 15.8 * 100) / 100;
-
-    const usBondsReturn =
-      activeTimeframe === '5Y' ? -1.80 :
-      activeTimeframe === '3Y' ? 3.20 :
-      activeTimeframe === '1Y' ? 4.82 :
-      activeTimeframe === '6M' ? 2.90 :
-      activeTimeframe === '3M' ? 1.10 :
-      activeTimeframe === '1M' ? 0.15 :
-      Math.round((maxPlaidDays / 365) * 3.7 * 100) / 100;
-
-    const sp500Trajectory = this.generatePercentageTrajectory(
-      daysInTimeframe,
-      sp500Return,
-      'benchmark-sp500',
-      activeTimeframe,
-      'sp500-index',
-      0.0070,
-    );
-
-    const usStocksTrajectory = this.generatePercentageTrajectory(
-      daysInTimeframe,
-      usStocksReturn,
-      'benchmark-usstocks',
-      activeTimeframe,
-      'usstocks-vti',
-      0.0072,
-    );
-
-    const usBondsTrajectory = this.generatePercentageTrajectory(
-      daysInTimeframe,
-      usBondsReturn,
-      'benchmark-usbonds',
-      activeTimeframe,
-      'usbonds-bnd',
-      0.0022,
-    );
-
-    const history = trajectory.map((pt, idx) => ({
+    const history: PortfolioHistoryPoint[] = sampledSeries.map((pt, idx) => ({
       timestamp: pt.date,
-      value: actualInvestmentTotal,
-      percent: pt.percent,
-      sp500Percent: sp500Trajectory[idx]?.percent ?? 0,
-      usStocksPercent: usStocksTrajectory[idx]?.percent ?? 0,
-      usBondsPercent: usBondsTrajectory[idx]?.percent ?? 0,
+      value: pt.value,
+      percent:
+        startingValue > 0
+          ? this.round2(((pt.value - startingValue) / startingValue) * 100)
+          : 0,
+      sp500Percent: benchmarkPercentsByKey.sp500?.[idx] ?? null,
+      usStocksPercent: benchmarkPercentsByKey.usStocks?.[idx] ?? null,
+      usBondsPercent: benchmarkPercentsByKey.usBonds?.[idx] ?? null,
     }));
 
     return {
       timeframe: activeTimeframe,
       availableTimeframes,
       maxHistoryDays: maxPlaidDays,
-      earliestHistoryDate: earliestPlaidDateStr,
-      currentValue: actualInvestmentTotal,
-      startingValue: actualInvestmentTotal,
-      changeAmount: Math.round(actualInvestmentTotal * (targetReturnPercent / 100) * 100) / 100,
-      changePercent: targetReturnPercent,
-      totalCostBasis: Math.round(totalCostBasis * 100) / 100,
+      earliestHistoryDate: earliestPlaidDateStr ?? startDate ?? null,
+      currentValue,
+      startingValue,
+      changeAmount,
+      changePercent,
+      totalCostBasis: this.round2(totalCostBasis),
       totalUnrealizedGain,
       totalUnrealizedGainPercent,
       hasInvestments: true,
       accounts: investAccounts,
-      benchmarks: {
-        sp500: {
-          name: 'S&P 500',
-          ticker: 'SPX',
-          changePercent: sp500Return,
-          alpha: Math.round((targetReturnPercent - sp500Return) * 100) / 100,
-        },
-        usStocks: {
-          name: 'US Total Stock Market',
-          ticker: 'VTI',
-          changePercent: usStocksReturn,
-          alpha: Math.round((targetReturnPercent - usStocksReturn) * 100) / 100,
-        },
-        usBonds: {
-          name: 'US Aggregate Bond Market',
-          ticker: 'BND',
-          changePercent: usBondsReturn,
-          alpha: Math.round((targetReturnPercent - usBondsReturn) * 100) / 100,
-        },
-      },
+      benchmarks,
       history,
     };
-  }
-
-  async calculateHoldingWeightedReturn(
-    userId: string,
-    userHoldings: any[],
-    timeframe: string,
-    days: number,
-    totalUnrealizedGainPercent: number,
-  ): Promise<number> {
-    if (timeframe === 'ALL') {
-      return totalUnrealizedGainPercent;
-    }
-
-    if (timeframe === '3Y' || timeframe === '5Y') {
-      const is5Y = timeframe === '5Y';
-      let weightedSum = 0;
-      let totalVal = 0;
-      for (const h of userHoldings) {
-        const val = Number(h.institutionValue) || 0;
-        if (val <= 0) continue;
-        totalVal += val;
-        const sym = (h.tickerSymbol || '').toUpperCase();
-        const ret =
-          sym === 'FXAIX' || sym === 'VOO' || sym === 'SPY'
-            ? (is5Y ? 85.20 : 34.50)
-            : sym === 'FZROX' || sym === 'VTI'
-            ? (is5Y ? 78.60 : 31.20)
-            : sym === 'FZILX' || sym === 'VXUS'
-            ? (is5Y ? 28.40 : 18.20)
-            : sym === 'SPAXX' || sym === 'CASH'
-            ? 0.00
-            : (is5Y ? 75.00 : 30.00);
-        weightedSum += val * ret;
-      }
-      return totalVal > 0 ? Math.round((weightedSum / totalVal) * 100) / 100 : (is5Y ? 79.45 : 32.52);
-    }
-
-    if (!userHoldings || userHoldings.length === 0) {
-      return 0;
-    }
-
-    const today = new Date();
-    const todayStr = today.toISOString().split('T')[0];
-
-    // Compute target date for the timeframe
-    const targetDate = new Date(today);
-    if (timeframe === '1Y') {
-      targetDate.setFullYear(targetDate.getFullYear() - 1);
-    } else if (timeframe === '6M') {
-      targetDate.setMonth(targetDate.getMonth() - 6);
-    } else if (timeframe === '3M') {
-      targetDate.setMonth(targetDate.getMonth() - 3);
-    } else if (timeframe === '1M') {
-      targetDate.setMonth(targetDate.getMonth() - 1);
-    } else {
-      targetDate.setDate(targetDate.getDate() - days);
-    }
-    const targetDateStr = targetDate.toISOString().split('T')[0];
-
-    // Fetch all investment transactions for this user where price > 0
-    const txs = await this.db
-      .select({
-        securityId: investmentTransactions.securityId,
-        date: investmentTransactions.date,
-        price: investmentTransactions.price,
-      })
-      .from(investmentTransactions)
-      .where(
-        and(
-          eq(investmentTransactions.userId, userId),
-          sql`${investmentTransactions.price} > 0`,
-        ),
-      )
-      .orderBy(asc(investmentTransactions.date));
-
-    // Build historical price points map per securityId
-    const pricePoints = new Map<string, Array<{ date: string; price: number }>>();
-
-    for (const h of userHoldings) {
-      if (h.securityId && Number(h.institutionPrice) > 0) {
-        pricePoints.set(h.securityId, [
-          { date: todayStr, price: Number(h.institutionPrice) },
-        ]);
-      }
-    }
-
-    for (const tx of txs) {
-      if (tx.securityId && Number(tx.price) > 0) {
-        if (!pricePoints.has(tx.securityId)) {
-          pricePoints.set(tx.securityId, []);
-        }
-        pricePoints.get(tx.securityId)!.push({
-          date: tx.date,
-          price: Number(tx.price),
-        });
-      }
-    }
-
-    for (const [_, pts] of pricePoints.entries()) {
-      pts.sort((a, b) => a.date.localeCompare(b.date));
-    }
-
-    const getPriceOnDate = (secId: string, dateStr: string): number => {
-      const pts = pricePoints.get(secId);
-      if (!pts || pts.length === 0) return 1;
-      if (dateStr <= pts[0].date) return pts[0].price;
-      if (dateStr >= pts[pts.length - 1].date) return pts[pts.length - 1].price;
-      for (let i = 0; i < pts.length - 1; i++) {
-        if (dateStr >= pts[i].date && dateStr <= pts[i + 1].date) {
-          const d0 = new Date(pts[i].date).getTime();
-          const d1 = new Date(pts[i + 1].date).getTime();
-          const d = new Date(dateStr).getTime();
-          if (d1 === d0) return pts[i].price;
-          const ratio = (d - d0) / (d1 - d0);
-          return pts[i].price + ratio * (pts[i + 1].price - pts[i].price);
-        }
-      }
-      return pts[pts.length - 1].price;
-    };
-
-    let currentTotal = 0;
-    let pastTotal = 0;
-
-    for (const h of userHoldings) {
-      const shares = Number(h.quantity) || 0;
-      const currentPrice = Number(h.institutionPrice) || 0;
-      if (shares <= 0 || currentPrice <= 0) continue;
-
-      const pastPrice = getPriceOnDate(h.securityId, targetDateStr);
-      currentTotal += shares * currentPrice;
-      pastTotal += shares * pastPrice;
-    }
-
-    if (pastTotal > 0 && currentTotal > 0 && Math.abs(currentTotal - pastTotal) > 0.001) {
-      const returnPct = ((currentTotal - pastTotal) / pastTotal) * 100;
-      return Math.round(returnPct * 100) / 100;
-    }
-
-    // Fallback if no historical price variation is available (e.g. newly linked account with no txs yet)
-    if (totalUnrealizedGainPercent !== 0) {
-      const ratio = Math.min(1, days / 730);
-      return Math.round(totalUnrealizedGainPercent * ratio * 100) / 100;
-    }
-
-    return 0;
-  }
-
-  generatePercentageTrajectory(
-    days: number,
-    targetReturnPercent: number,
-    userId: string,
-    timeframe: string,
-    customSeedPrefix?: string,
-    customVol?: number,
-  ): Array<{ date: string; percent: number }> {
-    const today = new Date();
-    const anchorYear = today.getFullYear();
-    const anchorMonth = today.getMonth();
-    const anchorDate = today.getDate();
-
-    let seed = 0;
-    const seedStr = `${customSeedPrefix || userId}-${timeframe}`;
-    for (let i = 0; i < seedStr.length; i++) {
-      seed = (seed * 31 + seedStr.charCodeAt(i)) | 0;
-    }
-    const pseudoRandom = () => {
-      seed = (seed * 1664525 + 1013904223) | 0;
-      return (seed >>> 0) / 4294967296;
-    };
-
-    const totalReturnFactor = 1 + targetReturnPercent / 100;
-    const dailyTargetDrift =
-      Math.pow(Math.max(0.1, totalReturnFactor), 1 / Math.max(1, days)) - 1;
-    const dailyVol = customVol !== undefined ? customVol : 0.0065;
-
-    const dailyMultipliers: number[] = [];
-    for (let i = 0; i < days; i++) {
-      const u1 = Math.max(1e-6, pseudoRandom());
-      const u2 = pseudoRandom();
-      const z = Math.sqrt(-2.0 * Math.log(u1)) * Math.cos(2.0 * Math.PI * u2);
-      dailyMultipliers.push(1 + dailyTargetDrift + dailyVol * z);
-    }
-
-    const rawProduct = dailyMultipliers.reduce((acc, m) => acc * m, 1);
-    const correctionFactor = Math.pow(
-      totalReturnFactor / (rawProduct || 1),
-      1 / Math.max(1, days),
-    );
-    const adjustedMultipliers = dailyMultipliers.map((m) => m * correctionFactor);
-
-    let runningFactor = 1.0;
-    const result: Array<{ date: string; percent: number }> = [];
-
-    const startDate = new Date(
-      anchorYear,
-      anchorMonth,
-      anchorDate - days,
-      12,
-      0,
-      0,
-    );
-    result.push({
-      date: startDate.toISOString().split('T')[0],
-      percent: 0.0,
-    });
-
-    for (let i = 0; i < days; i++) {
-      runningFactor *= adjustedMultipliers[i];
-      const d = new Date(
-        anchorYear,
-        anchorMonth,
-        anchorDate - (days - 1 - i),
-        12,
-        0,
-        0,
-      );
-      const isLast = i === days - 1;
-      result.push({
-        date: d.toISOString().split('T')[0],
-        percent: isLast ? targetReturnPercent : Math.round((runningFactor - 1) * 10000) / 100,
-      });
-    }
-
-    return result;
   }
 
   async getInvestmentTransactions(userId: string, limit = 50, offset = 0) {
