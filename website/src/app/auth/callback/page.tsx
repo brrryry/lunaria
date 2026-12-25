@@ -4,6 +4,7 @@ import React, { useEffect, useState, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Loader2, ShieldAlert, ArrowLeft, RotateCcw, Lock } from 'lucide-react';
 import Link from 'next/link';
+import { syncEmailConsentPreference } from '@/lib/auth-consent';
 
 function CallbackContent() {
   const router = useRouter();
@@ -36,19 +37,7 @@ function CallbackContent() {
           throw new Error('Authentication session could not be verified.');
         }
 
-        // Synchronize user's explicit email consent choice with backend preferences
-        const consent = localStorage.getItem('lunaria_email_consent');
-        if (consent !== null) {
-          const emailEnabled = consent === 'true';
-          await fetch(`${apiUrl}/notifications/preferences`, {
-            method: 'PATCH',
-            credentials: 'include',
-            headers: {
-              'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({ emailEnabled }),
-          }).catch(() => {});
-        }
+        await syncEmailConsentPreference(apiUrl);
 
         // Transition to main dashboard
         router.replace('/');
