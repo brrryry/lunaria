@@ -13,7 +13,7 @@ Use this skill whenever the user asks about their finances, bank accounts, credi
 ## Configuration & Environment
 The helper script `lunaria.sh` communicates with the local Lunaria backend.
 - `LUNARIA_URL`: defaults to `http://localhost:3001/api`
-- `LUNARIA_AGENT_API_KEY`: The secret agent key configured in Lunaria's `.env` (default: `lunaria_sec_53709a29af6c6dca6ef9050c4da79eb4`)
+- `LUNARIA_AGENT_API_KEY`: Required. The secret agent key configured in Lunaria's `.env` (e.g. `your_openclaw_agent_api_key_here`)
 
 ## Available Actions
 

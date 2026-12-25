@@ -266,21 +266,21 @@ export class AuthService {
         const targetEmail = (
           this.configService.get<string>('LUNARIA_AGENT_USER_EMAIL') ||
           process.env.LUNARIA_AGENT_USER_EMAIL ||
-          'thisisbryanchan@gmail.com'
+          ''
         ).trim().toLowerCase();
 
-        // 1. Look up user by explicitly bound email
-        const [targetUser] = await this.db
-          .select({ id: users.id })
-          .from(users)
-          .where(eq(users.email, targetEmail))
-          .limit(1);
+        if (targetEmail) {
+          const [targetUser] = await this.db
+            .select({ id: users.id })
+            .from(users)
+            .where(eq(users.email, targetEmail))
+            .limit(1);
 
-        if (targetUser) {
-          return targetUser.id;
+          if (targetUser) {
+            return targetUser.id;
+          }
         }
 
-        // 2. Fallback to the primary account owner (oldest user)
         const [primaryUser] = await this.db
           .select({ id: users.id })
           .from(users)

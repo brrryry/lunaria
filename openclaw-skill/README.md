@@ -12,11 +12,11 @@ Copy this folder into your OpenClaw skills directory:
 ```bash
 # If using workspace skills:
 mkdir -p ~/.openclaw/workspace/skills/lunaria
-cp -r /home/kitsu_/Desktop/coding/lunaria/openclaw-skill/* ~/.openclaw/workspace/skills/lunaria/
+cp -r ./openclaw-skill/* ~/.openclaw/workspace/skills/lunaria/
 
 # OR if using global skills:
 mkdir -p ~/.openclaw/skills/lunaria
-cp -r /home/kitsu_/Desktop/coding/lunaria/openclaw-skill/* ~/.openclaw/skills/lunaria/
+cp -r ./openclaw-skill/* ~/.openclaw/skills/lunaria/
 ```
 
 ### Step 2: Ensure Permissions
@@ -25,12 +25,12 @@ Make sure the CLI script is executable:
 chmod +x ~/.openclaw/workspace/skills/lunaria/lunaria.sh
 ```
 
-### Step 3: Verify Your Agent Key
-Your Lunaria backend has a pre-configured key in `.env`:
+### Step 3: Configure Your Agent Key
+Set `LUNARIA_AGENT_API_KEY` in Lunaria's `.env` and export the same key in your OpenClaw environment:
 ```bash
-LUNARIA_AGENT_API_KEY=lunaria_sec_53709a29af6c6dca6ef9050c4da79eb4
+export LUNARIA_AGENT_API_KEY=your_openclaw_agent_api_key_here
 ```
-If you ever change this key in `.env`, export it in your OpenClaw environment or update `lunaria.sh`.
+`lunaria.sh` requires `LUNARIA_AGENT_API_KEY` to be set in the environment and exits with an error if it is missing.
 
 ---
 
