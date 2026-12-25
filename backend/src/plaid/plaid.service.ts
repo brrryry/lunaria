@@ -97,12 +97,28 @@ export class PlaidService {
     throw new UnauthorizedException('User not authenticated or not found');
   }
 
+  private getPlaidWebhookUrl(): string | undefined {
+    const raw = this.config.get<string>('PLAID_WEBHOOK_URL')?.trim();
+    if (!raw) return undefined;
+    try {
+      const parsed = new URL(raw);
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+        return raw;
+      }
+    } catch {}
+    this.logger.warn(
+      `Ignoring invalid PLAID_WEBHOOK_URL (must be a valid http or https URL): ${raw}`,
+    );
+    return undefined;
+  }
+
   async createLinkToken(userId?: string) {
     const user = await this.resolveUser(userId);
 
     const linkCustomization =
       this.config.get<string>('PLAID_LINK_CUSTOMIZATION_NAME') ||
       process.env.PLAID_LINK_CUSTOMIZATION_NAME;
+    const webhookUrl = this.getPlaidWebhookUrl();
 
     const request: any = {
       user: { client_user_id: user.id },
@@ -114,6 +130,7 @@ export class PlaidService {
       transactions: {
         days_requested: 730, // Request full 2 years (730 days) of historical transactions
       },
+      ...(webhookUrl ? { webhook: webhookUrl } : {}),
       ...(linkCustomization ? { link_customization_name: linkCustomization } : {}),
     };
 
@@ -159,6 +176,7 @@ export class PlaidService {
     const linkCustomization =
       this.config.get<string>('PLAID_LINK_CUSTOMIZATION_NAME') ||
       process.env.PLAID_LINK_CUSTOMIZATION_NAME;
+    const webhookUrl = this.getPlaidWebhookUrl();
 
     // In Update Mode, products parameter MUST NOT be passed.
     // access_token is passed to put Link into update mode.
@@ -171,6 +189,7 @@ export class PlaidService {
       update: {
         account_selection_enabled: true,
       },
+      ...(webhookUrl ? { webhook: webhookUrl } : {}),
       ...(linkCustomization ? { link_customization_name: linkCustomization } : {}),
     };
 
@@ -1031,8 +1050,11 @@ export class PlaidService {
     userId: string,
   ) {
     try {
-      const today = new Date().toISOString().split('T')[0];
-      const startDate = '2024-01-01';
+      const now = new Date();
+      const today = now.toISOString().split('T')[0];
+      const startDate = new Date(now.getTime() - 730 * 24 * 60 * 60 * 1000)
+        .toISOString()
+        .split('T')[0];
 
       let allTx: any[] = [];
       let offset = 0;
