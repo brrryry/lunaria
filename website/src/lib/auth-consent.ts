@@ -17,7 +17,7 @@ export async function syncEmailConsentPreference(
 
   try {
     const res = await fetchImpl(`${base}/notifications/preferences`, {
-      method: 'PATCH',
+      method: 'PUT',
       credentials: 'include',
       headers: {
         'Content-Type': 'application/json',
