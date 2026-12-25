@@ -1,0 +1,241 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { spawn } from 'node:child_process';
+import http from 'node:http';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { AuthService } from '../backend/src/auth/auth.service';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = path.resolve(__dirname, '..');
+const LUNARIA_SCRIPT = path.join(REPO_ROOT, 'openclaw-skill', 'lunaria.sh');
+
+function runScript(
+  args: string[],
+  env: NodeJS.ProcessEnv,
+): Promise<{ status: number | null; stdout: string; stderr: string }> {
+  return new Promise((resolve, reject) => {
+    const child = spawn('bash', [LUNARIA_SCRIPT, ...args], { env });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (chunk) => {
+      stdout += chunk.toString();
+    });
+    child.stderr.on('data', (chunk) => {
+      stderr += chunk.toString();
+    });
+    child.on('error', reject);
+    child.on('close', (status) => resolve({ status, stdout, stderr }));
+  });
+}
+
+interface FakeUser {
+  id: string;
+  email: string;
+  createdAt: Date;
+}
+
+function extractParamValues(node: unknown, out: unknown[] = []): unknown[] {
+  if (!node || typeof node !== 'object') return out;
+  const record = node as Record<string, unknown>;
+  if (Array.isArray(record.queryChunks)) {
+    for (const chunk of record.queryChunks) {
+      extractParamValues(chunk, out);
+    }
+    return out;
+  }
+  if ('value' in record && !Array.isArray(record.value)) {
+    out.push(record.value);
+  }
+  return out;
+}
+
+function createFakeDb(rows: FakeUser[]) {
+  const queriedEmails: string[] = [];
+
+  const db = {
+    select: () => ({
+      from: () => ({
+        where: (condition: unknown) => {
+          const params = extractParamValues(condition);
+          const emailParam = params.find((p): p is string => typeof p === 'string');
+          if (emailParam !== undefined) {
+            queriedEmails.push(emailParam);
+          }
+          return {
+            limit: async (n: number) =>
+              rows
+                .filter((r) => r.email.toLowerCase() === (emailParam ?? '').toLowerCase())
+                .slice(0, n)
+                .map((r) => ({ id: r.id })),
+          };
+        },
+        orderBy: () => ({
+          limit: async (n: number) =>
+            [...rows]
+              .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
+              .slice(0, n)
+              .map((r) => ({ id: r.id })),
+        }),
+        limit: async (n: number) => rows.slice(0, n).map((r) => ({ id: r.id })),
+      }),
+    }),
+  };
+
+  return { db, queriedEmails };
+}
+
+function createFakeConfig(values: Record<string, string | undefined>) {
+  return {
+    get: <T = string>(key: string): T | undefined => values[key] as T | undefined,
+  };
+}
+
+describe('Agent authentication defaults', () => {
+  const originalAgentKey = process.env.LUNARIA_AGENT_API_KEY;
+  const originalAgentEmail = process.env.LUNARIA_AGENT_USER_EMAIL;
+
+  beforeEach(() => {
+    delete process.env.LUNARIA_AGENT_API_KEY;
+    delete process.env.LUNARIA_AGENT_USER_EMAIL;
+  });
+
+  afterEach(() => {
+    if (originalAgentKey === undefined) {
+      delete process.env.LUNARIA_AGENT_API_KEY;
+    } else {
+      process.env.LUNARIA_AGENT_API_KEY = originalAgentKey;
+    }
+    if (originalAgentEmail === undefined) {
+      delete process.env.LUNARIA_AGENT_USER_EMAIL;
+    } else {
+      process.env.LUNARIA_AGENT_USER_EMAIL = originalAgentEmail;
+    }
+  });
+
+  it('resolves the primary user without querying a hardcoded personal email when LUNARIA_AGENT_USER_EMAIL is unset', async () => {
+    const { db, queriedEmails } = createFakeDb([
+      {
+        id: 'primary-user-id',
+        email: 'owner@example.com',
+        createdAt: new Date('2025-01-01T00:00:00Z'),
+      },
+      {
+        id: 'leaked-personal-user-id',
+        email: 'thisisbryanchan@gmail.com',
+        createdAt: new Date('2025-02-01T00:00:00Z'),
+      },
+    ]);
+
+    const config = createFakeConfig({
+      LUNARIA_AGENT_API_KEY: 'test-agent-key-123456',
+    });
+
+    const authService = new AuthService(db as any, config as any);
+    const resolvedUserId = await authService.resolveUserId(
+      undefined,
+      undefined,
+      'test-agent-key-123456',
+    );
+
+    expect(queriedEmails).not.toContain('thisisbryanchan@gmail.com');
+    expect(queriedEmails).toHaveLength(0);
+    expect(resolvedUserId).toBe('primary-user-id');
+  });
+
+  it('resolves the configured email user when LUNARIA_AGENT_USER_EMAIL is explicitly set', async () => {
+    const { db, queriedEmails } = createFakeDb([
+      {
+        id: 'primary-user-id',
+        email: 'owner@example.com',
+        createdAt: new Date('2025-01-01T00:00:00Z'),
+      },
+      {
+        id: 'configured-agent-user-id',
+        email: 'agent@example.com',
+        createdAt: new Date('2025-03-01T00:00:00Z'),
+      },
+    ]);
+
+    const config = createFakeConfig({
+      LUNARIA_AGENT_API_KEY: 'test-agent-key-123456',
+      LUNARIA_AGENT_USER_EMAIL: '  Agent@Example.com  ',
+    });
+
+    const authService = new AuthService(db as any, config as any);
+    const resolvedUserId = await authService.resolveUserId(
+      undefined,
+      undefined,
+      'test-agent-key-123456',
+    );
+
+    expect(queriedEmails).toEqual(['agent@example.com']);
+    expect(resolvedUserId).toBe('configured-agent-user-id');
+  });
+});
+
+describe('openclaw-skill/lunaria.sh API key requirement', () => {
+  it('exits non-zero with a JSON error and makes no request when LUNARIA_AGENT_API_KEY is unset', async () => {
+    const receivedHeaders: Array<http.IncomingHttpHeaders> = [];
+    const server = http.createServer((req, res) => {
+      receivedHeaders.push(req.headers);
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true }));
+    });
+
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    const address = server.address();
+    if (!address || typeof address === 'string') {
+      server.close();
+      throw new Error('Failed to bind ephemeral test HTTP server');
+    }
+
+    try {
+      const env = { ...process.env, LUNARIA_URL: `http://127.0.0.1:${address.port}/api` };
+      delete env.LUNARIA_AGENT_API_KEY;
+
+      const result = await runScript(['info'], env);
+
+      expect(result.status).not.toBe(0);
+      expect(receivedHeaders).toHaveLength(0);
+
+      const output = (result.stdout || result.stderr).trim();
+      const parsed = JSON.parse(output);
+      expect(typeof parsed.error).toBe('string');
+      expect(parsed.error).toContain('LUNARIA_AGENT_API_KEY');
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  it('sends the provided LUNARIA_AGENT_API_KEY header when configured', async () => {
+    const receivedHeaders: Array<http.IncomingHttpHeaders> = [];
+    const server = http.createServer((req, res) => {
+      receivedHeaders.push(req.headers);
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ status: 'ok' }));
+    });
+
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    const address = server.address();
+    if (!address || typeof address === 'string') {
+      server.close();
+      throw new Error('Failed to bind ephemeral test HTTP server');
+    }
+
+    try {
+      const env = {
+        ...process.env,
+        LUNARIA_URL: `http://127.0.0.1:${address.port}/api`,
+        LUNARIA_AGENT_API_KEY: 'custom-runtime-agent-key',
+      };
+
+      const result = await runScript(['info'], env);
+
+      expect(result.status).toBe(0);
+      expect(receivedHeaders).toHaveLength(1);
+      expect(receivedHeaders[0]['x-api-key']).toBe('custom-runtime-agent-key');
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+});
