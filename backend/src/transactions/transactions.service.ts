@@ -34,7 +34,7 @@ export function isNameOrMerchantSimilar(
 
   // Substring matches
   if (normPN && normTN && (normPN.includes(normTN) || normTN.includes(normPN))) return true;
-  if (normPM && normTM && (normPM.includes(normTM) || normPM.includes(normTM))) return true;
+  if (normPM && normTM && (normPM.includes(normTM) || normTM.includes(normPM))) return true;
 
   // Token matching: first word of at least 4 characters (e.g. "TARGET 0432" vs "TARGET STORE")
   const pTokens = (normPM || normPN).split(' ').filter((w) => w.length >= 4);
@@ -167,12 +167,6 @@ export async function reconcilePendingTransactionsInDb(
   const matchedPostedIds = new Set<string>();
 
   for (const pending of pendingTxs) {
-    // 1. Prune stale pending authorizations (> 21 days old)
-    if (pending.date < staleCutoff) {
-      pendingIdsToDelete.push(pending.id);
-      continue;
-    }
-
     const pAmt = Number(pending.amount);
     const pDate = new Date(pending.date).getTime();
 
@@ -217,6 +211,8 @@ export async function reconcilePendingTransactionsInDb(
           })
           .where(eq(transactions.id, match.id));
       }
+    } else if (pending.date < staleCutoff) {
+      pendingIdsToDelete.push(pending.id);
     }
   }
 
@@ -246,13 +242,6 @@ export class TransactionsService {
   }
 
   async getTransactions(userId: string, filter: TransactionFilter = {}) {
-    // 1. Clean up lingering or duplicate pending transactions in the background/inline
-    try {
-      await this.reconcilePendingTransactions(userId);
-    } catch {
-      // Non-blocking fallback
-    }
-
     const conditions = [
       eq(transactions.userId, userId),
       eq(accounts.isHidden, false),
@@ -283,7 +272,7 @@ export class TransactionsService {
     const limit = filter.limit || 50;
     const offset = filter.offset || 0;
 
-    const list = await this.db
+    const rows = await this.db
       .select({
         id: transactions.id,
         userId: transactions.userId,
@@ -308,10 +297,12 @@ export class TransactionsService {
       .innerJoin(accounts, eq(transactions.accountId, accounts.id))
       .where(and(...conditions))
       .orderBy(desc(transactions.date), desc(transactions.createdAt))
-      .limit(limit)
+      .limit(limit + 1)
       .offset(offset);
 
-    // 2. Ensure all transaction IDs are strictly unique
+    const hasMore = rows.length > limit;
+    const list = hasMore ? rows.slice(0, limit) : rows;
+
     const seenIds = new Set<string>();
     const seenPlaidIds = new Set<string>();
     const uniqueList: typeof list = [];
@@ -328,7 +319,6 @@ export class TransactionsService {
       uniqueList.push(item);
     }
 
-    // 3. Filter out any pending transaction duplicates whose posted counterpart is present
     const cleanList = filterPendingDuplicates(uniqueList);
 
     return {
@@ -336,6 +326,7 @@ export class TransactionsService {
       count: cleanList.length,
       limit,
       offset,
+      hasMore,
     };
   }
 
@@ -375,12 +366,6 @@ export class TransactionsService {
   }
 
   async getSpendingSummary(userId: string, excludeTransfers: boolean = true) {
-    try {
-      await this.reconcilePendingTransactions(userId);
-    } catch {
-      // Non-blocking fallback
-    }
-
     const conditions = [
       eq(transactions.userId, userId),
       eq(accounts.isHidden, false),
@@ -428,61 +413,58 @@ export class TransactionsService {
       throw new NotFoundException('Transaction not found');
     }
 
-    const merchantKey = target.merchantName?.trim();
-    const nameKey = target.name?.trim();
+    if (dto.applyToAllMerchant !== false) {
+      const merchantKey = target.merchantName?.trim();
+      const nameKey = target.name?.trim();
 
-    // 1. Persist/upsert categorization rule for merchant / transaction name
-    let existingRule = null;
-    if (merchantKey) {
-      const [rule] = await this.db
-        .select()
-        .from(categoryRules)
-        .where(
-          and(
-            eq(categoryRules.userId, userId),
-            sql`lower(${categoryRules.merchantName}) = lower(${merchantKey})`,
-          ),
-        )
-        .limit(1);
-      existingRule = rule;
-    } else if (nameKey) {
-      const [rule] = await this.db
-        .select()
-        .from(categoryRules)
-        .where(
-          and(
-            eq(categoryRules.userId, userId),
-            sql`lower(${categoryRules.transactionName}) = lower(${nameKey})`,
-          ),
-        )
-        .limit(1);
-      existingRule = rule;
-    }
+      let existingRule = null;
+      if (merchantKey) {
+        const [rule] = await this.db
+          .select()
+          .from(categoryRules)
+          .where(
+            and(
+              eq(categoryRules.userId, userId),
+              sql`lower(${categoryRules.merchantName}) = lower(${merchantKey})`,
+            ),
+          )
+          .limit(1);
+        existingRule = rule;
+      } else if (nameKey) {
+        const [rule] = await this.db
+          .select()
+          .from(categoryRules)
+          .where(
+            and(
+              eq(categoryRules.userId, userId),
+              sql`lower(${categoryRules.transactionName}) = lower(${nameKey})`,
+            ),
+          )
+          .limit(1);
+        existingRule = rule;
+      }
 
-    if (existingRule) {
-      await this.db
-        .update(categoryRules)
-        .set({
+      if (existingRule) {
+        await this.db
+          .update(categoryRules)
+          .set({
+            category: dto.category,
+            subCategory: dto.subCategory || null,
+            merchantName: merchantKey || existingRule.merchantName,
+            transactionName: nameKey || existingRule.transactionName,
+            updatedAt: new Date(),
+          })
+          .where(eq(categoryRules.id, existingRule.id));
+      } else {
+        await this.db.insert(categoryRules).values({
+          userId,
+          merchantName: merchantKey || null,
+          transactionName: nameKey || null,
           category: dto.category,
           subCategory: dto.subCategory || null,
-          merchantName: merchantKey || existingRule.merchantName,
-          transactionName: nameKey || existingRule.transactionName,
-          updatedAt: new Date(),
-        })
-        .where(eq(categoryRules.id, existingRule.id));
-    } else {
-      await this.db.insert(categoryRules).values({
-        userId,
-        merchantName: merchantKey || null,
-        transactionName: nameKey || null,
-        category: dto.category,
-        subCategory: dto.subCategory || null,
-      });
-    }
+        });
+      }
 
-    // 2. Synchronize transactions
-    // If applyToAllMerchant is not explicitly false (i.e. defaults to true or passed true)
-    if (dto.applyToAllMerchant !== false) {
       const matchConditions = [
         sql`lower(${transactions.name}) = lower(${target.name})`,
       ];

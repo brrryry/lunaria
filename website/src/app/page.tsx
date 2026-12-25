@@ -18,7 +18,7 @@ import { SettingsView } from '@/components/views/SettingsView';
 import { LoginView } from '@/components/views/LoginView';
 import { PlaidConnectModal } from '@/components/PlaidConnectModal';
 import { AiCopilotDrawer } from '@/components/ai/AiCopilotDrawer';
-import { deduplicateTransactionsList } from '@/lib/transactions';
+import { fetchAllTransactions } from '@/lib/transactions';
 import { User } from '@lunaria/types';
 import { Loader2 } from 'lucide-react';
 
@@ -118,10 +118,9 @@ export default function DashboardPage() {
   // Fetch real data from backend
   const fetchDashboardData = useCallback(async () => {
     try {
-      // Fetch accounts and transactions in parallel with session credentials
-      const [accRes, txRes] = await Promise.all([
+      const [accRes, allTransactions] = await Promise.all([
         fetch(`${API_BASE}/transactions/accounts`, { credentials: 'include' }),
-        fetch(`${API_BASE}/transactions?limit=2000`, { credentials: 'include' }),
+        fetchAllTransactions(API_BASE),
       ]);
 
       if (accRes.ok) {
@@ -130,10 +129,8 @@ export default function DashboardPage() {
         setIsLiveConnected(Boolean(accData && accData.length > 0));
       }
 
-      if (txRes.ok) {
-        const txData = await txRes.json();
-        const rawItems = txData.items || [];
-        setTransactions(deduplicateTransactionsList(rawItems));
+      if (allTransactions !== null) {
+        setTransactions(allTransactions);
       }
     } catch (err) {
       console.warn('Backend API not yet reachable:', err);

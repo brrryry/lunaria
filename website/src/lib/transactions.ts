@@ -394,4 +394,66 @@ export function deduplicateTransactionsList<T extends {
   return uniqueItems.filter((tx) => !tx.id || !supersededPendingIds.has(tx.id));
 }
 
+export interface TransactionsPageResponse<T = any> {
+  items?: T[];
+  count?: number;
+  limit?: number;
+  offset?: number;
+  hasMore?: boolean;
+}
+
+export interface FetchAllTransactionsOptions {
+  pageSize?: number;
+  maxPages?: number;
+  fetchImpl?: typeof fetch;
+}
+
+export async function fetchAllTransactions<
+  T extends {
+    id?: string;
+    plaidTransactionId?: string | null;
+    accountId?: string;
+    account?: string;
+    amount: number | string;
+    date: string;
+    name?: string | null;
+    merchantName?: string | null;
+    pending?: boolean;
+  } = any,
+>(
+  apiBase: string,
+  options: FetchAllTransactionsOptions = {},
+): Promise<T[] | null> {
+  const pageSize = options.pageSize ?? 1000;
+  const maxPages = options.maxPages ?? 50;
+  const fetchFn = options.fetchImpl ?? fetch;
+
+  const allItems: T[] = [];
+  let offset = 0;
+
+  for (let page = 0; page < maxPages; page++) {
+    const res = await fetchFn(
+      `${apiBase}/transactions?limit=${pageSize}&offset=${offset}`,
+      { credentials: 'include' },
+    );
+
+    if (!res.ok) {
+      if (page === 0) return null;
+      break;
+    }
+
+    const data: TransactionsPageResponse<T> = await res.json();
+    const pageItems = data.items || [];
+    allItems.push(...pageItems);
+
+    if (!data.hasMore) {
+      break;
+    }
+
+    offset += pageSize;
+  }
+
+  return deduplicateTransactionsList(allItems);
+}
+
 
