@@ -23,6 +23,7 @@ export interface BudgetHeroProps {
   formattedMonth: string;
   isLoading: boolean;
   isCopying: boolean;
+  isSmartSettingUp?: boolean;
   isSaving: boolean;
   saveStatus: string | null;
   hasBudgetData: boolean;
@@ -32,12 +33,17 @@ export interface BudgetHeroProps {
   totalBudgetedExpenses: number;
   totalActualExpenses: number;
   totalActualIncome: number;
+  totalCommittedRecurring?: number;
+  safeToSpendPerDay?: number;
+  daysRemainingInMonth?: number;
+  projectedTotalExpenses?: number;
   searchQuery: string;
   onSearchChange: (query: string) => void;
   onPrevMonth: () => void;
   onNextMonth: () => void;
   onCurrentMonth: () => void;
   onCopyPrevious: () => void;
+  onSmartSetup?: () => void;
   onAutoFillFromAverages: () => void;
   onOpenAddCategory: () => void;
   onExportCsv: () => void;
@@ -48,6 +54,7 @@ export const BudgetHero: React.FC<BudgetHeroProps> = ({
   formattedMonth,
   isLoading,
   isCopying,
+  isSmartSettingUp,
   isSaving,
   saveStatus,
   hasBudgetData,
@@ -57,12 +64,17 @@ export const BudgetHero: React.FC<BudgetHeroProps> = ({
   totalBudgetedExpenses,
   totalActualExpenses,
   totalActualIncome,
+  totalCommittedRecurring = 0,
+  safeToSpendPerDay = 0,
+  daysRemainingInMonth = 0,
+  projectedTotalExpenses = 0,
   searchQuery,
   onSearchChange,
   onPrevMonth,
   onNextMonth,
   onCurrentMonth,
   onCopyPrevious,
+  onSmartSetup,
   onAutoFillFromAverages,
   onOpenAddCategory,
   onExportCsv,
@@ -193,6 +205,41 @@ export const BudgetHero: React.FC<BudgetHeroProps> = ({
                   style={{ width: `${allocationPercent}%` }}
                 />
               </div>
+              {(totalCommittedRecurring > 0 || daysRemainingInMonth > 0) && (
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500 dark:text-slate-400 mt-2">
+                  {totalCommittedRecurring > 0 && (
+                    <span>
+                      Recurring bills:{' '}
+                      <strong className="font-mono text-slate-800 dark:text-slate-200">
+                        ${formatCurrency(totalCommittedRecurring)}/mo
+                      </strong>
+                    </span>
+                  )}
+                  {daysRemainingInMonth > 0 && (
+                    <span>
+                      Safe to spend:{' '}
+                      <strong className="font-mono text-emerald-600 dark:text-emerald-400">
+                        ${formatCurrency(safeToSpendPerDay)}/day
+                      </strong>{' '}
+                      ({daysRemainingInMonth}d left)
+                    </span>
+                  )}
+                  {projectedTotalExpenses > 0 && totalBudgetedExpenses > 0 && (
+                    <span>
+                      Projected EOM:{' '}
+                      <strong
+                        className={`font-mono ${
+                          projectedTotalExpenses > totalBudgetedExpenses
+                            ? 'text-rose-600 dark:text-rose-400'
+                            : 'text-slate-800 dark:text-slate-200'
+                        }`}
+                      >
+                        ${formatCurrency(projectedTotalExpenses)}
+                      </strong>
+                    </span>
+                  )}
+                </div>
+              )}
             </div>
           </div>
 
@@ -257,6 +304,23 @@ export const BudgetHero: React.FC<BudgetHeroProps> = ({
               )}
               <span>Copy Last Month</span>
             </button>
+
+            {onSmartSetup && (
+              <button
+                type="button"
+                onClick={onSmartSetup}
+                disabled={isSmartSettingUp}
+                className="flex items-center gap-1.5 text-xs font-semibold text-indigo-700 dark:text-indigo-300 bg-indigo-500/10 hover:bg-indigo-500/20 px-3 py-1.5 rounded-xl border border-indigo-500/30 transition-all active:scale-95 cursor-pointer shadow-sm disabled:opacity-50"
+                title="Auto-seed budget targets from active recurring bills and 3-month historical averages"
+              >
+                {isSmartSettingUp ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Sparkles className="w-3.5 h-3.5" />
+                )}
+                <span>Smart Setup</span>
+              </button>
+            )}
 
             <button
               onClick={onAutoFillFromAverages}

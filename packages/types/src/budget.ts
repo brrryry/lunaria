@@ -7,6 +7,15 @@ export interface CategoryBudgetEntry {
   remaining: number;
   percentSpent: number;
   threeMonthAvg?: number;
+  committedRecurring?: number;
+  recurringCount?: number;
+  isUnderfundedForRecurring?: boolean;
+  rolloverEnabled?: boolean;
+  rolloverBalance?: number;
+  effectiveBudget?: number;
+  sinkingFundTarget?: number | null;
+  projectedSpend?: number;
+  safePerDay?: number;
 }
 
 export interface MonthlyBudgetSummary {
@@ -17,8 +26,25 @@ export interface MonthlyBudgetSummary {
   totalActualIncome: number;
   totalActualExpenses: number;
   actualNetSavings: number;
+  totalCommittedRecurring?: number;
+  daysRemainingInMonth?: number;
+  safeToSpendPerDay?: number;
+  projectedTotalExpenses?: number;
   incomeCategories: CategoryBudgetEntry[];
   expenseCategories: CategoryBudgetEntry[];
+}
+
+export interface BudgetEnvelopeTransaction {
+  id: string;
+  date: string;
+  name: string;
+  merchantName: string | null;
+  amount: number;
+  category: string;
+  subCategory: string | null;
+  pending: boolean;
+  excludeFromBudget: boolean;
+  accountName?: string;
 }
 
 export interface UpdateBudgetEntryDto {
@@ -26,6 +52,8 @@ export interface UpdateBudgetEntryDto {
   subCategory?: string | null;
   type: 'income' | 'expense';
   budgetedAmount: number;
+  rolloverEnabled?: boolean;
+  sinkingFundTarget?: number | null;
 }
 
 export interface UpdateBudgetDto {
@@ -33,4 +61,3 @@ export interface UpdateBudgetDto {
   entries: UpdateBudgetEntryDto[];
   adjustFuture?: boolean;
 }
-

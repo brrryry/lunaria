@@ -1,0 +1,284 @@
+'use client';
+
+import React, { useEffect, useState, useCallback } from 'react';
+import {
+  X,
+  Loader2,
+  EyeOff,
+  Eye,
+  Clock,
+  Receipt,
+  ExternalLink,
+} from 'lucide-react';
+import type { BudgetEnvelopeTransaction, Category } from '@lunaria/types';
+import { API_BASE, formatCurrency, getBudgetAuthHeaders } from './utils';
+
+export interface EnvelopeTransactionsDrawerProps {
+  category: string;
+  month: string;
+  formattedMonth: string;
+  categories: Category[];
+  onClose: () => void;
+  onChanged: () => void;
+  onOpenFullTransactions?: (category: string, month: string) => void;
+}
+
+export const EnvelopeTransactionsDrawer: React.FC<EnvelopeTransactionsDrawerProps> = ({
+  category,
+  month,
+  formattedMonth,
+  categories,
+  onClose,
+  onChanged,
+  onOpenFullTransactions,
+}) => {
+  const [items, setItems] = useState<BudgetEnvelopeTransaction[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  const loadTransactions = useCallback(async () => {
+    try {
+      setLoading(true);
+      const res = await fetch(
+        `${API_BASE}/budget/transactions?month=${encodeURIComponent(month)}&category=${encodeURIComponent(category)}`,
+        {
+          headers: getBudgetAuthHeaders(),
+          credentials: 'include',
+        },
+      );
+      if (res.ok) {
+        const data = await res.json();
+        setItems(Array.isArray(data) ? data : []);
+      }
+    } catch (err) {
+      console.error('Failed to load envelope transactions:', err);
+    } finally {
+      setLoading(false);
+    }
+  }, [category, month]);
+
+  useEffect(() => {
+    loadTransactions();
+  }, [loadTransactions]);
+
+  const handleToggleExclude = async (tx: BudgetEnvelopeTransaction) => {
+    try {
+      setBusyId(tx.id);
+      const nextVal = !tx.excludeFromBudget;
+      const res = await fetch(`${API_BASE}/budget/transactions/${tx.id}/exclude`, {
+        method: 'PATCH',
+        headers: getBudgetAuthHeaders(),
+        credentials: 'include',
+        body: JSON.stringify({ excludeFromBudget: nextVal }),
+      });
+      if (res.ok) {
+        setItems((prev) =>
+          prev.map((item) =>
+            item.id === tx.id ? { ...item, excludeFromBudget: nextVal } : item,
+          ),
+        );
+        onChanged();
+      }
+    } catch (err) {
+      console.error('Failed to toggle transaction budget exclusion:', err);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleRecategorize = async (tx: BudgetEnvelopeTransaction, newCategory: string) => {
+    if (!newCategory || newCategory === tx.category) return;
+    try {
+      setBusyId(tx.id);
+      const res = await fetch(`${API_BASE}/transactions/${tx.id}/category`, {
+        method: 'PATCH',
+        headers: getBudgetAuthHeaders(),
+        credentials: 'include',
+        body: JSON.stringify({ category: newCategory }),
+      });
+      if (res.ok) {
+        setItems((prev) => prev.filter((item) => item.id !== tx.id));
+        onChanged();
+      }
+    } catch (err) {
+      console.error('Failed to recategorize transaction:', err);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const includedTotal = items
+    .filter((i) => !i.excludeFromBudget)
+    .reduce((sum, i) => sum + Math.abs(i.amount), 0);
+  const excludedCount = items.filter((i) => i.excludeFromBudget).length;
+  const pendingCount = items.filter((i) => i.pending).length;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex justify-end bg-slate-950/50 backdrop-blur-xs animate-in fade-in duration-150"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-lg bg-white dark:bg-slate-950 border-l border-slate-200 dark:border-slate-800 h-full flex flex-col shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Header */}
+        <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <Receipt className="w-4 h-4 text-indigo-500 shrink-0" />
+              <h3 className="text-sm font-extrabold text-slate-900 dark:text-white truncate">
+                {category}
+              </h3>
+            </div>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+              {formattedMonth} · ${formatCurrency(includedTotal)} counted
+              {pendingCount > 0 ? ` · ${pendingCount} pending` : ''}
+              {excludedCount > 0 ? ` · ${excludedCount} excluded` : ''}
+            </p>
+          </div>
+          <div className="flex items-center gap-1.5">
+            {onOpenFullTransactions && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenFullTransactions(category, month);
+                }}
+                className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:text-indigo-600 dark:hover:text-indigo-400 inline-flex items-center gap-1 cursor-pointer"
+                title="Open in Transactions view"
+              >
+                <span>All</span>
+                <ExternalLink className="w-3 h-3" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              aria-label="Close drawer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Body */}
+        <div className="flex-1 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800/70">
+          {loading ? (
+            <div className="py-16 flex flex-col items-center justify-center text-slate-400">
+              <Loader2 className="w-6 h-6 animate-spin text-indigo-500 mb-2" />
+              <span className="text-xs">Loading envelope transactions...</span>
+            </div>
+          ) : items.length === 0 ? (
+            <div className="py-16 px-6 text-center text-xs text-slate-500">
+              No transactions found in <strong>{category}</strong> for {formattedMonth}.
+            </div>
+          ) : (
+            items.map((tx) => {
+              const isBusy = busyId === tx.id;
+              return (
+                <div
+                  key={tx.id}
+                  className={`px-5 py-3.5 flex flex-col gap-2 transition-colors ${
+                    tx.excludeFromBudget
+                      ? 'bg-slate-50/70 dark:bg-slate-900/40 opacity-65'
+                      : 'hover:bg-slate-50/60 dark:hover:bg-slate-900/40'
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span
+                          className={`text-xs font-bold truncate ${
+                            tx.excludeFromBudget
+                              ? 'line-through text-slate-500'
+                              : 'text-slate-900 dark:text-white'
+                          }`}
+                        >
+                          {tx.merchantName || tx.name}
+                        </span>
+                        {tx.pending && (
+                          <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 inline-flex items-center gap-0.5">
+                            <Clock className="w-2.5 h-2.5" />
+                            Pending
+                          </span>
+                        )}
+                        {tx.excludeFromBudget && (
+                          <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400">
+                            Excluded
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                        {tx.date}
+                        {tx.accountName ? ` · ${tx.accountName}` : ''}
+                      </div>
+                    </div>
+                    <span
+                      className={`text-xs font-mono font-extrabold shrink-0 ${
+                        tx.excludeFromBudget
+                          ? 'line-through text-slate-400'
+                          : 'text-slate-900 dark:text-white'
+                      }`}
+                    >
+                      ${formatCurrency(Math.abs(tx.amount))}
+                    </span>
+                  </div>
+
+                  {/* Quick Actions: Recategorize & Exclude from Budget */}
+                  <div className="flex items-center justify-between gap-2 pt-0.5">
+                    <select
+                      aria-label="Change category"
+                      disabled={isBusy}
+                      value={tx.category}
+                      onChange={(e) => handleRecategorize(tx, e.target.value)}
+                      className="text-[11px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg px-2 py-1 text-slate-700 dark:text-slate-300 max-w-[200px] cursor-pointer disabled:opacity-50"
+                    >
+                      <option value={tx.category}>{tx.category}</option>
+                      {categories
+                        .filter((c) => c.name.toLowerCase() !== tx.category.toLowerCase())
+                        .map((c) => (
+                          <option key={c.id} value={c.name}>
+                            {c.name}
+                          </option>
+                        ))}
+                    </select>
+
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => handleToggleExclude(tx)}
+                      className={`px-2 py-1 rounded-lg text-[11px] font-semibold border transition-all inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 ${
+                        tx.excludeFromBudget
+                          ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-300 hover:bg-emerald-500/20'
+                          : 'border-slate-200 dark:border-slate-800 text-slate-500 hover:text-rose-600 dark:hover:text-rose-400 hover:border-rose-500/30'
+                      }`}
+                      title={
+                        tx.excludeFromBudget
+                          ? 'Include this transaction back in budget totals'
+                          : 'Exclude one-off/reimbursed transaction from budget totals'
+                      }
+                    >
+                      {tx.excludeFromBudget ? (
+                        <>
+                          <Eye className="w-3 h-3" />
+                          <span>Include</span>
+                        </>
+                      ) : (
+                        <>
+                          <EyeOff className="w-3 h-3" />
+                          <span>Exclude</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};

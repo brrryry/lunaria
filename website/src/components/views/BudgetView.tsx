@@ -25,6 +25,8 @@ import { BudgetHero } from './budget/BudgetHero';
 import { AddCategoryTargetForm } from './budget/AddCategoryTargetForm';
 import { IncomeStreamsSection } from './budget/IncomeStreamsSection';
 import { ExpenseEnvelopesSection } from './budget/ExpenseEnvelopesSection';
+import { EnvelopeTransactionsDrawer } from './budget/EnvelopeTransactionsDrawer';
+import type { CategoryBudgetEntry } from '@lunaria/types';
 
 export interface BudgetViewProps {
   transactions?: any[];
@@ -43,6 +45,8 @@ export const BudgetView: React.FC<BudgetViewProps> = ({ onSelectCategory }) => {
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [saveStatus, setSaveStatus] = useState<string | null>(null);
   const [isCopying, setIsCopying] = useState<boolean>(false);
+  const [isSmartSettingUp, setIsSmartSettingUp] = useState<boolean>(false);
+  const [inspectingCategory, setInspectingCategory] = useState<string | null>(null);
 
   // Filter & UI state
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -189,6 +193,45 @@ export const BudgetView: React.FC<BudgetViewProps> = ({ onSelectCategory }) => {
     saveBudgetEntries([{ category: categoryName, type, budgetedAmount: value }]);
   };
 
+  const handleSmartSetup = async () => {
+    try {
+      setIsSmartSettingUp(true);
+      const res = await fetch(`${API_BASE}/budget/smart-setup`, {
+        method: 'POST',
+        headers: getBudgetAuthHeaders(),
+        credentials: 'include',
+        body: JSON.stringify({
+          month: selectedMonth,
+          adjustFuture: adjustFutureMonths,
+        }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setBudgetData(data);
+        setSaveStatus('Smart Setup applied from recurring + 3M averages');
+        setTimeout(() => setSaveStatus(null), 3000);
+      }
+    } catch (err) {
+      console.error('Failed to run Smart Setup:', err);
+    } finally {
+      setIsSmartSettingUp(false);
+    }
+  };
+
+  const handleToggleRollover = (cat: CategoryBudgetEntry) => {
+    saveBudgetEntries(
+      [
+        {
+          category: cat.category,
+          type: 'expense',
+          budgetedAmount: cat.budgeted,
+          rolloverEnabled: !cat.rolloverEnabled,
+        },
+      ],
+      adjustFutureMonths,
+    );
+  };
+
   const handleCopyPrevious = async () => {
     try {
       setIsCopying(true);
@@ -292,6 +335,7 @@ export const BudgetView: React.FC<BudgetViewProps> = ({ onSelectCategory }) => {
         formattedMonth={formattedMonth}
         isLoading={isLoading}
         isCopying={isCopying}
+        isSmartSettingUp={isSmartSettingUp}
         isSaving={isSaving}
         saveStatus={saveStatus}
         hasBudgetData={Boolean(budgetData)}
@@ -301,12 +345,17 @@ export const BudgetView: React.FC<BudgetViewProps> = ({ onSelectCategory }) => {
         totalBudgetedExpenses={totalBudgetedExpenses}
         totalActualExpenses={totalActualExpenses}
         totalActualIncome={totalActualIncome}
+        totalCommittedRecurring={budgetData?.totalCommittedRecurring || 0}
+        safeToSpendPerDay={budgetData?.safeToSpendPerDay || 0}
+        daysRemainingInMonth={budgetData?.daysRemainingInMonth || 0}
+        projectedTotalExpenses={budgetData?.projectedTotalExpenses || 0}
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
         onPrevMonth={handlePrevMonth}
         onNextMonth={handleNextMonth}
         onCurrentMonth={handleCurrentMonth}
         onCopyPrevious={handleCopyPrevious}
+        onSmartSetup={handleSmartSetup}
         onAutoFillFromAverages={handleAutoFillFromAverages}
         onOpenAddCategory={() => setIsAddingCategory(true)}
         onExportCsv={handleExportCsv}
@@ -362,12 +411,26 @@ export const BudgetView: React.FC<BudgetViewProps> = ({ onSelectCategory }) => {
                 selectedMonth={selectedMonth}
                 formattedMonth={formattedMonth}
                 onSelectCategory={onSelectCategory}
+                onInspectEnvelope={(catName) => setInspectingCategory(catName)}
+                onToggleRollover={handleToggleRollover}
                 onBudgetChange={handleBudgetChange}
                 onBlurSave={handleBlurSave}
               />
             ),
           )}
         </div>
+      )}
+
+      {inspectingCategory && (
+        <EnvelopeTransactionsDrawer
+          category={inspectingCategory}
+          month={selectedMonth}
+          formattedMonth={formattedMonth}
+          categories={userCategories}
+          onClose={() => setInspectingCategory(null)}
+          onChanged={() => fetchMonthlyBudget(selectedMonth)}
+          onOpenFullTransactions={onSelectCategory}
+        />
       )}
     </div>
   );

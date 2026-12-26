@@ -1,4 +1,4 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
   LunariaDb,
@@ -13,10 +13,13 @@ import { and, eq, gte, lte, lt, gt, desc, sql, or, isNull } from 'drizzle-orm';
 import {
   MonthlyBudgetSummary,
   CategoryBudgetEntry,
+  BudgetEnvelopeTransaction,
   UpdateBudgetDto,
   normalizePlaidCategory,
 } from '@lunaria/types';
 import { DATABASE_TOKEN } from '../database/database.module.js';
+import { PlaidRecurringService } from '../plaid/plaid-recurring.service.js';
+import { getMonthlyMultiplier } from '../plaid/recurring-detector.util.js';
 
 const SYSTEM_INCOME_CATEGORIES = [
   'Direct Deposit / Income',
@@ -38,32 +41,48 @@ const SYSTEM_EXPENSE_CATEGORIES = [
 @Injectable()
 export class BudgetService {
   private readonly logger = new Logger(BudgetService.name);
+  private budgetColumnsEnsured = false;
 
   constructor(
     private readonly config: ConfigService,
     @Inject(DATABASE_TOKEN)
     private readonly db: LunariaDb,
+    @Optional()
+    private readonly recurringService?: PlaidRecurringService,
   ) {}
 
-  /**
-   * Helper to compute start and end date for a YYYY-MM month string
-   */
+  private async ensureBudgetColumns() {
+    if (this.budgetColumnsEnsured) return;
+    if (typeof (this.db as any)?.execute !== 'function') {
+      this.budgetColumnsEnsured = true;
+      return;
+    }
+    try {
+      await this.db.execute(sql`
+        ALTER TABLE category_budgets
+          ADD COLUMN IF NOT EXISTS rollover_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+          ADD COLUMN IF NOT EXISTS sinking_fund_target DOUBLE PRECISION;
+        ALTER TABLE transactions
+          ADD COLUMN IF NOT EXISTS exclude_from_budget BOOLEAN NOT NULL DEFAULT FALSE;
+      `);
+      this.budgetColumnsEnsured = true;
+    } catch (err) {
+      this.logger.warn(`Could not verify budget/transaction columns: ${err}`);
+    }
+  }
+
   private getMonthDateRange(month: string) {
     const [yearStr, monthStr] = month.split('-');
     const year = parseInt(yearStr, 10);
     const m = parseInt(monthStr, 10);
 
     const startDate = `${month}-01`;
-    // Last day of month
     const lastDay = new Date(year, m, 0).getDate();
     const endDate = `${month}-${String(lastDay).padStart(2, '0')}`;
 
-    return { startDate, endDate };
+    return { startDate, endDate, totalDays: lastDay };
   }
 
-  /**
-   * Helper to compute the previous month YYYY-MM
-   */
   private getPreviousMonth(month: string): string {
     const [yearStr, monthStr] = month.split('-');
     let year = parseInt(yearStr, 10);
@@ -75,9 +94,6 @@ export class BudgetService {
     return `${year}-${String(m).padStart(2, '0')}`;
   }
 
-  /**
-   * Helper to compute the next N consecutive calendar months (YYYY-MM)
-   */
   private getNextMonths(month: string, count: number = 24): string[] {
     const result: string[] = [];
     const [yearStr, monthStr] = month.split('-');
@@ -93,6 +109,26 @@ export class BudgetService {
       result.push(`${year}-${String(m).padStart(2, '0')}`);
     }
     return result;
+  }
+
+  private getMonthPacingInfo(month: string, totalDays: number) {
+    const now = new Date();
+    const currentMonth = now.toISOString().substring(0, 7);
+
+    if (month < currentMonth) {
+      return { elapsedDays: totalDays, daysRemaining: 0, pacingFraction: 1 };
+    }
+    if (month > currentMonth) {
+      return { elapsedDays: 0, daysRemaining: totalDays, pacingFraction: 0 };
+    }
+
+    const dayOfMonth = Math.min(totalDays, Math.max(1, now.getDate()));
+    const daysRemaining = Math.max(1, totalDays - dayOfMonth + 1);
+    return {
+      elapsedDays: dayOfMonth,
+      daysRemaining,
+      pacingFraction: dayOfMonth / totalDays,
+    };
   }
 
   /**
@@ -111,7 +147,6 @@ export class BudgetService {
     const name = (tx.name || '').toLowerCase();
     const merchant = (tx.merchantName || '').toLowerCase();
 
-    // 1. Category heuristics
     if (
       cat === 'transfer' ||
       cat === 'payment' ||
@@ -124,7 +159,6 @@ export class BudgetService {
       return true;
     }
 
-    // 2. Transaction name & merchant name heuristics
     const transferKeywords = [
       'credit card payment',
       'payment thank you',
@@ -159,14 +193,21 @@ export class BudgetService {
     userId: string,
     month?: string,
   ): Promise<MonthlyBudgetSummary> {
+    await this.ensureBudgetColumns();
+
     const activeMonth =
       month && /^\d{4}-\d{2}$/.test(month)
         ? month
         : new Date().toISOString().substring(0, 7);
 
-    const { startDate, endDate } = this.getMonthDateRange(activeMonth);
+    const { startDate, endDate, totalDays } = this.getMonthDateRange(activeMonth);
+    const prevMonth = this.getPreviousMonth(activeMonth);
+    const { daysRemaining, pacingFraction } = this.getMonthPacingInfo(
+      activeMonth,
+      totalDays,
+    );
 
-    // Prior 3-month window for historical averages
+    // Prior 3-month window for historical averages & previous-month rollover calculation
     const [activeYearNum, activeMonthNum] = activeMonth.split('-').map(Number);
     const prior3StartObj = new Date(activeYearNum, activeMonthNum - 4, 1);
     const prior3StartDate = `${prior3StartObj.getFullYear()}-${String(prior3StartObj.getMonth() + 1).padStart(2, '0')}-01`;
@@ -183,7 +224,6 @@ export class BudgetService {
       );
 
     // 1b. Fetch all user category budgets defined in prior months up to activeMonth
-    // to guarantee that once a category is added, it automatically adjusts future budget sheets
     const priorBudgets = await this.db
       .select()
       .from(categoryBudgets)
@@ -195,28 +235,50 @@ export class BudgetService {
       )
       .orderBy(desc(categoryBudgets.month));
 
-    const budgetMap = new Map<string, { budgetedAmount: number; type: string }>();
+    const budgetMap = new Map<
+      string,
+      {
+        budgetedAmount: number;
+        type: string;
+        rolloverEnabled: boolean;
+        sinkingFundTarget: number | null;
+      }
+    >();
+    const prevMonthBudgetMap = new Map<string, number>();
+
     for (const b of savedBudgets) {
       budgetMap.set(`${b.type}:${b.category.toLowerCase()}`, {
         budgetedAmount: Number(b.budgetedAmount) || 0,
         type: b.type,
+        rolloverEnabled: Boolean((b as any).rolloverEnabled),
+        sinkingFundTarget:
+          (b as any).sinkingFundTarget != null
+            ? Number((b as any).sinkingFundTarget)
+            : null,
       });
     }
 
     const carriedForwardRows: typeof savedBudgets = [];
     for (const pb of priorBudgets) {
       const key = `${pb.type}:${pb.category.toLowerCase()}`;
+      if (pb.month === prevMonth && !prevMonthBudgetMap.has(key)) {
+        prevMonthBudgetMap.set(key, Number(pb.budgetedAmount) || 0);
+      }
       if (!budgetMap.has(key)) {
         budgetMap.set(key, {
           budgetedAmount: Number(pb.budgetedAmount) || 0,
           type: pb.type,
+          rolloverEnabled: Boolean((pb as any).rolloverEnabled),
+          sinkingFundTarget:
+            (pb as any).sinkingFundTarget != null
+              ? Number((pb as any).sinkingFundTarget)
+              : null,
         });
         carriedForwardRows.push(pb);
       }
     }
 
-
-    // 2. Fetch all transactions for this user within this calendar month AND prior 3 months from active non-hidden accounts
+    // 2. Fetch all transactions for this user within this calendar month AND prior 3 months
     const [monthTransactions, prior3Transactions] = await Promise.all([
       this.db
         .select({
@@ -225,6 +287,7 @@ export class BudgetService {
           subCategory: transactions.subCategory,
           name: transactions.name,
           merchantName: transactions.merchantName,
+          excludeFromBudget: transactions.excludeFromBudget,
         })
         .from(transactions)
         .innerJoin(accounts, eq(transactions.accountId, accounts.id))
@@ -244,6 +307,7 @@ export class BudgetService {
           name: transactions.name,
           merchantName: transactions.merchantName,
           date: transactions.date,
+          excludeFromBudget: transactions.excludeFromBudget,
         })
         .from(transactions)
         .innerJoin(accounts, eq(transactions.accountId, accounts.id))
@@ -303,18 +367,60 @@ export class BudgetService {
       return normalized;
     };
 
-    // 3b. Aggregate actual amounts by normalized category
-    // In our system: negative amount = income credit (e.g. paycheck -4850)
-    // positive amount = expense debit (e.g. rent 2400)
+    // 3a. Fetch recurring streams (cached) to map committed monthly bills per category
+    const recurringExpenseByCat = new Map<string, { amount: number; count: number }>();
+    const recurringIncomeByCat = new Map<string, { amount: number; count: number }>();
+
+    if (this.recurringService) {
+      try {
+        const recurring = await this.recurringService.getRecurringTransactions(userId);
+        for (const stream of recurring.outflows || []) {
+          if (!stream.isActive || stream.isDismissed) continue;
+          const cat = resolveTxCategory({
+            amount: stream.lastAmount,
+            category: stream.category || null,
+            subCategory: stream.subCategory || null,
+            name: stream.description || stream.merchantName || null,
+            merchantName: stream.merchantName || null,
+          });
+          const key = cat.toLowerCase();
+          const monthlyAmt =
+            (Number(stream.lastAmount) || 0) * getMonthlyMultiplier(stream.frequency);
+          const cur = recurringExpenseByCat.get(key) || { amount: 0, count: 0 };
+          cur.amount += monthlyAmt;
+          cur.count += 1;
+          recurringExpenseByCat.set(key, cur);
+        }
+        for (const stream of recurring.inflows || []) {
+          if (!stream.isActive || stream.isDismissed) continue;
+          const cat = resolveTxCategory({
+            amount: -Math.abs(stream.lastAmount),
+            category: stream.category || 'Direct Deposit / Income',
+            subCategory: stream.subCategory || null,
+            name: stream.description || stream.merchantName || null,
+            merchantName: stream.merchantName || null,
+          });
+          const key = cat.toLowerCase();
+          const monthlyAmt =
+            (Number(stream.lastAmount) || 0) * getMonthlyMultiplier(stream.frequency);
+          const cur = recurringIncomeByCat.get(key) || { amount: 0, count: 0 };
+          cur.amount += monthlyAmt;
+          cur.count += 1;
+          recurringIncomeByCat.set(key, cur);
+        }
+      } catch (err) {
+        this.logger.warn(`Could not enrich budget with recurring streams: ${err}`);
+      }
+    }
+
+    // 3b. Aggregate actual amounts by normalized category (skipping excluded & transfer txs)
     const actualIncomeMap = new Map<string, number>();
     const actualExpenseMap = new Map<string, number>();
-    const normalizedTxCategories = new Map<typeof monthTransactions[number], string>();
+    const normalizedTxCategories = new Map<(typeof monthTransactions)[number], string>();
 
     for (const tx of monthTransactions) {
-      // Exclude transfers and credit card payments to prevent double counting
-      if (this.isTransferOrCreditCardPayment(tx)) {
-        continue;
-      }
+      if ((tx as any).excludeFromBudget) continue;
+      if (this.isTransferOrCreditCardPayment(tx)) continue;
 
       const amt = Number(tx.amount) || 0;
       const cat = resolveTxCategory(tx);
@@ -334,14 +440,17 @@ export class BudgetService {
       }
     }
 
-    // 3c. Aggregate prior 3-month totals for average calculation
+    // 3c. Aggregate prior 3-month totals & previous-month actuals (for rollover)
     const priorIncomeMap = new Map<string, number>();
     const priorExpenseMap = new Map<string, number>();
+    const prevMonthExpenseMap = new Map<string, number>();
     const priorMonthsPresent = new Set<string>();
 
     for (const tx of prior3Transactions) {
+      if ((tx as any).excludeFromBudget) continue;
       if (this.isTransferOrCreditCardPayment(tx)) continue;
-      if (tx.date) priorMonthsPresent.add(tx.date.substring(0, 7));
+      const txMonth = tx.date ? String(tx.date).substring(0, 7) : '';
+      if (txMonth) priorMonthsPresent.add(txMonth);
       const amt = Number(tx.amount) || 0;
       const cat = resolveTxCategory(tx);
       const catKey = cat.toLowerCase();
@@ -349,31 +458,29 @@ export class BudgetService {
         priorIncomeMap.set(catKey, (priorIncomeMap.get(catKey) || 0) + Math.abs(amt));
       } else {
         priorExpenseMap.set(catKey, (priorExpenseMap.get(catKey) || 0) + amt);
+        if (txMonth === prevMonth) {
+          prevMonthExpenseMap.set(catKey, (prevMonthExpenseMap.get(catKey) || 0) + amt);
+        }
       }
     }
     const priorMonthsDivisor = Math.max(1, priorMonthsPresent.size);
 
     // 4. Build Income Categories List
     const incomeCatNames = new Set<string>();
-    // Default categories (excluding ones hidden by user)
     SYSTEM_INCOME_CATEGORIES.forEach((c) => {
       if (!excludedSystemNamesLower.has(c.toLowerCase())) {
         incomeCatNames.add(c);
       }
     });
-    // User custom income categories
     activeCustomCategories
       .filter((c) => c.group.toLowerCase() === 'income')
       .forEach((c) => incomeCatNames.add(c.name));
-    // Saved budgets
     savedBudgets
       .filter((b) => b.type === 'income')
       .forEach((b) => incomeCatNames.add(b.category));
-    // Carried forward categories from prior user adjustments
     carriedForwardRows
       .filter((b) => b.type === 'income')
       .forEach((b) => incomeCatNames.add(b.category));
-    // Actuals from transactions
     for (const [tx, cat] of normalizedTxCategories.entries()) {
       if (Number(tx.amount) < 0 && cat) {
         incomeCatNames.add(cat);
@@ -383,13 +490,16 @@ export class BudgetService {
     const incomeCategories: CategoryBudgetEntry[] = Array.from(incomeCatNames).map(
       (cat) => {
         const key = `income:${cat.toLowerCase()}`;
-        const budgeted = budgetMap.get(key)?.budgetedAmount || 0;
+        const meta = budgetMap.get(key);
+        const budgeted = meta?.budgetedAmount || 0;
         const actual = actualIncomeMap.get(cat.toLowerCase()) || 0;
-        const remaining = actual - budgeted; // for income: positive means exceeded target
+        const remaining = actual - budgeted;
         const percentSpent =
           budgeted > 0 ? Math.round((actual / budgeted) * 100) : 0;
-
-        const threeMonthAvg = Math.round(((priorIncomeMap.get(cat.toLowerCase()) || 0) / priorMonthsDivisor) * 100) / 100;
+        const threeMonthAvg =
+          Math.round(((priorIncomeMap.get(cat.toLowerCase()) || 0) / priorMonthsDivisor) * 100) /
+          100;
+        const rec = recurringIncomeByCat.get(cat.toLowerCase());
 
         return {
           category: cat,
@@ -399,6 +509,15 @@ export class BudgetService {
           remaining: Math.round(remaining * 100) / 100,
           percentSpent,
           threeMonthAvg,
+          committedRecurring: rec ? Math.round(rec.amount * 100) / 100 : 0,
+          recurringCount: rec?.count || 0,
+          isUnderfundedForRecurring: false,
+          rolloverEnabled: false,
+          rolloverBalance: 0,
+          effectiveBudget: budgeted,
+          sinkingFundTarget: null,
+          projectedSpend: Math.round(actual * 100) / 100,
+          safePerDay: 0,
         };
       },
     );
@@ -410,7 +529,6 @@ export class BudgetService {
         expenseCatNames.add(c);
       }
     });
-    // User custom expense categories
     activeCustomCategories
       .filter((c) => c.group.toLowerCase() !== 'income')
       .forEach((c) => expenseCatNames.add(c.name));
@@ -435,14 +553,49 @@ export class BudgetService {
     const expenseCategories: CategoryBudgetEntry[] = Array.from(
       expenseCatNames,
     ).map((cat) => {
-      const key = `expense:${cat.toLowerCase()}`;
-      const budgeted = budgetMap.get(key)?.budgetedAmount || 0;
-      const actual = actualExpenseMap.get(cat.toLowerCase()) || 0;
-      const remaining = budgeted - actual; // for expense: positive means under budget (savings)
-      const percentSpent =
-        budgeted > 0 ? Math.round((actual / budgeted) * 100) : 0;
+      const catLower = cat.toLowerCase();
+      const key = `expense:${catLower}`;
+      const meta = budgetMap.get(key);
+      const budgeted = meta?.budgetedAmount || 0;
+      const rolloverEnabled = meta?.rolloverEnabled || false;
+      const sinkingFundTarget = meta?.sinkingFundTarget ?? null;
 
-      const threeMonthAvg = Math.round(((priorExpenseMap.get(cat.toLowerCase()) || 0) / priorMonthsDivisor) * 100) / 100;
+      // Positive carryover from previous month when rollover is enabled
+      let rolloverBalance = 0;
+      if (rolloverEnabled) {
+        const prevBudget = prevMonthBudgetMap.get(key) ?? budgeted;
+        const prevActual = prevMonthExpenseMap.get(catLower) || 0;
+        rolloverBalance = Math.max(0, Math.round((prevBudget - prevActual) * 100) / 100);
+      }
+
+      const effectiveBudget = Math.round((budgeted + rolloverBalance) * 100) / 100;
+      const actual = actualExpenseMap.get(catLower) || 0;
+      const remaining = effectiveBudget - actual;
+      const percentSpent =
+        effectiveBudget > 0 ? Math.round((actual / effectiveBudget) * 100) : 0;
+      const threeMonthAvg =
+        Math.round(((priorExpenseMap.get(catLower) || 0) / priorMonthsDivisor) * 100) /
+        100;
+
+      const rec = recurringExpenseByCat.get(catLower);
+      const committedRecurring = rec ? Math.round(rec.amount * 100) / 100 : 0;
+      const recurringCount = rec?.count || 0;
+      const isUnderfundedForRecurring =
+        committedRecurring > 0 && effectiveBudget > 0 && effectiveBudget < committedRecurring;
+
+      // Projected end-of-month spend: committed recurring + paced discretionary
+      let projectedSpend = actual;
+      if (pacingFraction > 0 && pacingFraction < 1) {
+        const paced = actual / pacingFraction;
+        projectedSpend = Math.max(actual, committedRecurring, paced);
+      } else if (pacingFraction === 0) {
+        projectedSpend = Math.max(committedRecurring, threeMonthAvg);
+      }
+
+      const safePerDay =
+        daysRemaining > 0
+          ? Math.max(0, Math.round(((effectiveBudget - actual) / daysRemaining) * 100) / 100)
+          : 0;
 
       return {
         category: cat,
@@ -452,6 +605,15 @@ export class BudgetService {
         remaining: Math.round(remaining * 100) / 100,
         percentSpent,
         threeMonthAvg,
+        committedRecurring,
+        recurringCount,
+        isUnderfundedForRecurring,
+        rolloverEnabled,
+        rolloverBalance,
+        effectiveBudget,
+        sinkingFundTarget,
+        projectedSpend: Math.round(projectedSpend * 100) / 100,
+        safePerDay,
       };
     });
 
@@ -464,7 +626,10 @@ export class BudgetService {
       (sum, c) => sum + c.budgeted,
       0,
     );
-    // ZERO-BASED BUDGETING: Left to Budget = Expected Income - Allocated Expenses
+    const totalEffectiveExpenses = expenseCategories.reduce(
+      (sum, c) => sum + (c.effectiveBudget ?? c.budgeted),
+      0,
+    );
     const leftToBudget = totalBudgetedIncome - totalBudgetedExpenses;
 
     const totalActualIncome = Array.from(actualIncomeMap.values()).reduce(
@@ -477,6 +642,23 @@ export class BudgetService {
     );
     const actualNetSavings = totalActualIncome - totalActualExpenses;
 
+    const totalCommittedRecurring = expenseCategories.reduce(
+      (sum, c) => sum + (c.committedRecurring || 0),
+      0,
+    );
+    const projectedTotalExpenses = expenseCategories.reduce(
+      (sum, c) => sum + (c.projectedSpend || 0),
+      0,
+    );
+    const safeToSpendPerDay =
+      daysRemaining > 0
+        ? Math.max(
+            0,
+            Math.round(((totalEffectiveExpenses - totalActualExpenses) / daysRemaining) * 100) /
+              100,
+          )
+        : 0;
+
     return {
       month: activeMonth,
       totalBudgetedIncome: Math.round(totalBudgetedIncome * 100) / 100,
@@ -485,6 +667,10 @@ export class BudgetService {
       totalActualIncome: Math.round(totalActualIncome * 100) / 100,
       totalActualExpenses: Math.round(totalActualExpenses * 100) / 100,
       actualNetSavings: Math.round(actualNetSavings * 100) / 100,
+      totalCommittedRecurring: Math.round(totalCommittedRecurring * 100) / 100,
+      daysRemainingInMonth: daysRemaining,
+      safeToSpendPerDay,
+      projectedTotalExpenses: Math.round(projectedTotalExpenses * 100) / 100,
       incomeCategories,
       expenseCategories,
     };
@@ -494,9 +680,21 @@ export class BudgetService {
     userId: string,
     dto: UpdateBudgetDto,
   ): Promise<MonthlyBudgetSummary> {
+    await this.ensureBudgetColumns();
     const month = dto.month;
 
     for (const entry of dto.entries) {
+      const updateSet: Record<string, any> = {
+        budgetedAmount: Number(entry.budgetedAmount) || 0,
+        updatedAt: new Date(),
+      };
+      if (entry.rolloverEnabled !== undefined) {
+        updateSet.rolloverEnabled = Boolean(entry.rolloverEnabled);
+      }
+      if (entry.sinkingFundTarget !== undefined) {
+        updateSet.sinkingFundTarget = entry.sinkingFundTarget;
+      }
+
       await this.db
         .insert(categoryBudgets)
         .values({
@@ -506,6 +704,8 @@ export class BudgetService {
           subCategory: entry.subCategory || null,
           type: entry.type || 'expense',
           budgetedAmount: Number(entry.budgetedAmount) || 0,
+          rolloverEnabled: Boolean(entry.rolloverEnabled),
+          sinkingFundTarget: entry.sinkingFundTarget ?? null,
         })
         .onConflictDoUpdate({
           target: [
@@ -514,17 +714,13 @@ export class BudgetService {
             categoryBudgets.category,
             categoryBudgets.type,
           ],
-          set: {
-            budgetedAmount: Number(entry.budgetedAmount) || 0,
-            updatedAt: new Date(),
-          },
+          set: updateSet,
         });
     }
 
     if (dto.adjustFuture !== false) {
       await this.propagateToFutureMonths(userId, month, dto.entries);
     }
-
 
     this.logger.log(
       `Saved ${dto.entries.length} budget entries for user ${userId} in ${month}`,
@@ -533,9 +729,6 @@ export class BudgetService {
     return this.getMonthlyBudget(userId, month);
   }
 
-  /**
-   * Propagates new or adjusted category budgets to future budget sheets
-   */
   private async propagateToFutureMonths(
     userId: string,
     currentMonth: string,
@@ -544,7 +737,6 @@ export class BudgetService {
     if (!entries || entries.length === 0) return;
 
     try {
-      // 1. Fetch any future months already in the DB
       const existingFutureRows = await this.db
         .select({ month: categoryBudgets.month })
         .from(categoryBudgets)
@@ -558,14 +750,23 @@ export class BudgetService {
       const futureMonthsSet = new Set<string>();
       existingFutureRows.forEach((r) => futureMonthsSet.add(r.month));
 
-      // 2. Pre-populate consecutive future months for the next 24 months
       const next24 = this.getNextMonths(currentMonth, 24);
       next24.forEach((m) => futureMonthsSet.add(m));
 
       const futureMonths = Array.from(futureMonthsSet).sort();
 
-      // 3. For each entry, upsert into future months
       for (const entry of entries) {
+        const updateSet: Record<string, any> = {
+          budgetedAmount: Number(entry.budgetedAmount) || 0,
+          updatedAt: new Date(),
+        };
+        if (entry.rolloverEnabled !== undefined) {
+          updateSet.rolloverEnabled = Boolean(entry.rolloverEnabled);
+        }
+        if (entry.sinkingFundTarget !== undefined) {
+          updateSet.sinkingFundTarget = entry.sinkingFundTarget;
+        }
+
         for (const futureMonth of futureMonths) {
           await this.db
             .insert(categoryBudgets)
@@ -576,6 +777,8 @@ export class BudgetService {
               subCategory: entry.subCategory || null,
               type: entry.type || 'expense',
               budgetedAmount: Number(entry.budgetedAmount) || 0,
+              rolloverEnabled: Boolean(entry.rolloverEnabled),
+              sinkingFundTarget: entry.sinkingFundTarget ?? null,
             })
             .onConflictDoUpdate({
               target: [
@@ -584,10 +787,7 @@ export class BudgetService {
                 categoryBudgets.category,
                 categoryBudgets.type,
               ],
-              set: {
-                budgetedAmount: Number(entry.budgetedAmount) || 0,
-                updatedAt: new Date(),
-              },
+              set: updateSet,
             });
         }
       }
@@ -600,11 +800,11 @@ export class BudgetService {
     }
   }
 
-
   async copyPreviousMonth(
     userId: string,
     currentMonth: string,
   ): Promise<MonthlyBudgetSummary> {
+    await this.ensureBudgetColumns();
     const prevMonth = this.getPreviousMonth(currentMonth);
 
     const prevBudgets = await this.db
@@ -628,6 +828,8 @@ export class BudgetService {
             subCategory: b.subCategory,
             type: b.type,
             budgetedAmount: b.budgetedAmount,
+            rolloverEnabled: Boolean((b as any).rolloverEnabled),
+            sinkingFundTarget: (b as any).sinkingFundTarget ?? null,
           })
           .onConflictDoUpdate({
             target: [
@@ -638,6 +840,8 @@ export class BudgetService {
             ],
             set: {
               budgetedAmount: b.budgetedAmount,
+              rolloverEnabled: Boolean((b as any).rolloverEnabled),
+              sinkingFundTarget: (b as any).sinkingFundTarget ?? null,
               updatedAt: new Date(),
             },
           });
@@ -648,5 +852,183 @@ export class BudgetService {
     }
 
     return this.getMonthlyBudget(userId, currentMonth);
+  }
+
+  /**
+   * Smart Setup: auto-seeds a month's budget targets from active recurring
+   * obligations + 3-month historical spending averages (rounded to nearest $5).
+   */
+  async smartSetupMonth(
+    userId: string,
+    month: string,
+    adjustFuture: boolean = true,
+  ): Promise<MonthlyBudgetSummary> {
+    const current = await this.getMonthlyBudget(userId, month);
+    const roundTo5 = (val: number) => Math.ceil(val / 5) * 5;
+
+    const entries: UpdateBudgetDto['entries'] = [];
+
+    for (const inc of current.incomeCategories) {
+      const suggested = Math.max(
+        inc.committedRecurring || 0,
+        inc.threeMonthAvg || 0,
+      );
+      if (suggested > 0) {
+        entries.push({
+          category: inc.category,
+          type: 'income',
+          budgetedAmount: roundTo5(suggested),
+        });
+      }
+    }
+
+    for (const exp of current.expenseCategories) {
+      const suggested = Math.max(
+        exp.committedRecurring || 0,
+        exp.threeMonthAvg || 0,
+      );
+      if (suggested > 0) {
+        entries.push({
+          category: exp.category,
+          type: 'expense',
+          budgetedAmount: roundTo5(suggested),
+          rolloverEnabled: exp.rolloverEnabled,
+          sinkingFundTarget: exp.sinkingFundTarget ?? null,
+        });
+      }
+    }
+
+    if (entries.length === 0) {
+      return current;
+    }
+
+    return this.upsertBudget(userId, {
+      month,
+      entries,
+      adjustFuture,
+    });
+  }
+
+  /**
+   * Returns all transactions belonging to a given budget envelope (month + normalized category),
+   * including pending and excluded items so the user can inspect or toggle exclusions inline.
+   */
+  async getEnvelopeTransactions(
+    userId: string,
+    month?: string,
+    category?: string,
+  ): Promise<BudgetEnvelopeTransaction[]> {
+    await this.ensureBudgetColumns();
+    const activeMonth =
+      month && /^\d{4}-\d{2}$/.test(month)
+        ? month
+        : new Date().toISOString().substring(0, 7);
+    const { startDate, endDate } = this.getMonthDateRange(activeMonth);
+    const targetCategoryLower = (category || '').trim().toLowerCase();
+
+    const [rows, allUserAndSystemCategories, exclusions] = await Promise.all([
+      this.db
+        .select({
+          id: transactions.id,
+          date: transactions.date,
+          name: transactions.name,
+          merchantName: transactions.merchantName,
+          amount: transactions.amount,
+          category: transactions.category,
+          subCategory: transactions.subCategory,
+          pending: transactions.pending,
+          excludeFromBudget: transactions.excludeFromBudget,
+          accountName: accounts.name,
+        })
+        .from(transactions)
+        .innerJoin(accounts, eq(transactions.accountId, accounts.id))
+        .where(
+          and(
+            eq(transactions.userId, userId),
+            eq(accounts.isHidden, false),
+            gte(transactions.date, startDate),
+            lte(transactions.date, endDate),
+          ),
+        )
+        .orderBy(desc(transactions.date)),
+      this.db
+        .select()
+        .from(categories)
+        .where(or(isNull(categories.userId), eq(categories.userId, userId))),
+      this.db
+        .select()
+        .from(userCategoryExclusions)
+        .where(eq(userCategoryExclusions.userId, userId)),
+    ]);
+
+    const excludedCategoryIds = new Set(exclusions.map((e) => e.categoryId));
+    const excludedSystemNamesLower = new Set(
+      allUserAndSystemCategories
+        .filter((c) => c.isSystem && excludedCategoryIds.has(c.id))
+        .map((c) => c.name.toLowerCase()),
+    );
+    const activeCategoryNames = allUserAndSystemCategories
+      .filter((c) => !c.isSystem || !excludedCategoryIds.has(c.id))
+      .map((c) => c.name);
+
+    const matched: BudgetEnvelopeTransaction[] = [];
+    for (const tx of rows) {
+      if (this.isTransferOrCreditCardPayment(tx)) continue;
+
+      let normalized = normalizePlaidCategory({
+        category: tx.category,
+        subCategory: tx.subCategory,
+        name: tx.name,
+        merchantName: tx.merchantName,
+        amount: tx.amount,
+        activeCategories: activeCategoryNames,
+      });
+      if (excludedSystemNamesLower.has(normalized.toLowerCase())) {
+        normalized = 'Uncategorized';
+      }
+
+      if (
+        targetCategoryLower &&
+        normalized.toLowerCase() !== targetCategoryLower
+      ) {
+        continue;
+      }
+
+      matched.push({
+        id: tx.id,
+        date: String(tx.date),
+        name: tx.name,
+        merchantName: tx.merchantName,
+        amount: Number(tx.amount) || 0,
+        category: normalized,
+        subCategory: tx.subCategory,
+        pending: Boolean(tx.pending),
+        excludeFromBudget: Boolean((tx as any).excludeFromBudget),
+        accountName: tx.accountName || undefined,
+      });
+    }
+
+    return matched;
+  }
+
+  async toggleTransactionBudgetExclusion(
+    userId: string,
+    transactionId: string,
+    excludeFromBudget: boolean,
+  ) {
+    await this.ensureBudgetColumns();
+    await this.db
+      .update(transactions)
+      .set({
+        excludeFromBudget: Boolean(excludeFromBudget),
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(transactions.id, transactionId),
+          eq(transactions.userId, userId),
+        ),
+      );
+    return { success: true, id: transactionId, excludeFromBudget: Boolean(excludeFromBudget) };
   }
 }

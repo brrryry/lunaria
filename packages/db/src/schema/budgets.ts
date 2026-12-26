@@ -1,4 +1,4 @@
-import { doublePrecision, index, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { boolean, doublePrecision, index, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import { users } from './users';
 
 export const categoryBudgets = pgTable(
@@ -13,6 +13,8 @@ export const categoryBudgets = pgTable(
     subCategory: text('sub_category'),
     type: text('type').default('expense').notNull(), // "income" or "expense"
     budgetedAmount: doublePrecision('budgeted_amount').default(0).notNull(),
+    rolloverEnabled: boolean('rollover_enabled').default(false).notNull(),
+    sinkingFundTarget: doublePrecision('sinking_fund_target'),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },

@@ -559,6 +559,41 @@ export class NotificationsService {
         if (budgeted <= 0) continue;
 
         const actual = actualSpentMap.get(budget.category.toLowerCase()) || 0;
+        const pct = budgeted > 0 ? Math.round((actual / budgeted) * 100) : 0;
+
+        // 1. 80% pacing warning (when between 80% and 100%, once per category per month)
+        if (actual >= budgeted * 0.8 && actual <= budgeted) {
+          const warnKey = `budget-warning-80-${month}-${budget.category.toLowerCase()}`;
+          const [alreadyWarned] = await this.db
+            .select()
+            .from(notifications)
+            .where(
+              and(
+                eq(notifications.userId, userId),
+                sql`${notifications.metadata}->>'budgetKey' = ${warnKey}`,
+              ),
+            )
+            .limit(1);
+
+          if (!alreadyWarned) {
+            await this.dispatchNotification(userId, {
+              type: 'budget_exceeded',
+              title: 'Budget Pacing Alert (80%)',
+              message: `You have used ${pct}% of your ${month} ${budget.category} budget ($${actual.toFixed(2)} of $${budgeted.toFixed(2)}).`,
+              amount: actual,
+              metadata: {
+                budgetKey: warnKey,
+                threshold: 80,
+                category: budget.category,
+                month,
+                budgeted,
+                actual,
+              },
+            });
+          }
+        }
+
+        // 2. 100% budget exceeded alert (once per category per month)
         if (actual > budgeted) {
           // ANTI-SPAM RULE: Construct unique per-category per-month deduplication key
           // Strictly prevents multiple alerts when everyday transactions continue in this category

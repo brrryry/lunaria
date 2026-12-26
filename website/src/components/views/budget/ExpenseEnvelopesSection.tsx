@@ -6,6 +6,9 @@ import {
   ChevronDown,
   ChevronUp,
   ExternalLink,
+  AlertTriangle,
+  Repeat,
+  RotateCcw,
 } from 'lucide-react';
 import { CategoryBudgetEntry, Category } from '@lunaria/types';
 import { ExpenseFilter, ExpenseFilterCounts } from './types';
@@ -25,6 +28,8 @@ export interface ExpenseEnvelopesSectionProps {
   selectedMonth: string;
   formattedMonth: string;
   onSelectCategory?: (category: string, month: string) => void;
+  onInspectEnvelope?: (category: string) => void;
+  onToggleRollover?: (category: CategoryBudgetEntry) => void;
   onBudgetChange: (categoryName: string, type: 'income' | 'expense', rawVal: string) => void;
   onBlurSave: (categoryName: string, type: 'income' | 'expense', value: number) => void;
 }
@@ -43,6 +48,8 @@ export const ExpenseEnvelopesSection: React.FC<ExpenseEnvelopesSectionProps> = (
   selectedMonth,
   formattedMonth,
   onSelectCategory,
+  onInspectEnvelope,
+  onToggleRollover,
   onBudgetChange,
   onBlurSave,
 }) => {
@@ -154,12 +161,16 @@ export const ExpenseEnvelopesSection: React.FC<ExpenseEnvelopesSectionProps> = (
                         style={{ backgroundColor: meta?.color || '#6366f1' }}
                       />
                       <div className="min-w-0">
-                        {onSelectCategory ? (
+                        {onInspectEnvelope || onSelectCategory ? (
                           <button
                             type="button"
-                            onClick={() => onSelectCategory(cat.category, selectedMonth)}
+                            onClick={() =>
+                              onInspectEnvelope
+                                ? onInspectEnvelope(cat.category)
+                                : onSelectCategory?.(cat.category, selectedMonth)
+                            }
                             className="text-xs font-bold text-slate-900 dark:text-white hover:text-indigo-600 dark:hover:text-indigo-400 flex items-center gap-1 truncate cursor-pointer group/cat"
-                            title={`View ${cat.category} transactions for ${formattedMonth}`}
+                            title={`Inspect ${cat.category} transactions for ${formattedMonth}`}
                           >
                             <span className="truncate">{cat.category}</span>
                             <ExternalLink className="w-3 h-3 opacity-0 group-hover/cat:opacity-100 transition-opacity shrink-0" />
@@ -169,8 +180,40 @@ export const ExpenseEnvelopesSection: React.FC<ExpenseEnvelopesSectionProps> = (
                             {cat.category}
                           </span>
                         )}
-                        <div className="flex items-center gap-1.5 text-[10px] text-slate-400 truncate">
+                        <div className="flex items-center gap-1.5 text-[10px] text-slate-400 flex-wrap">
                           <span className="truncate">{meta?.group || 'Expense'}</span>
+                          {(cat.committedRecurring || 0) > 0 && (
+                            <>
+                              <span>·</span>
+                              <span
+                                className={`inline-flex items-center gap-0.5 font-semibold ${
+                                  cat.isUnderfundedForRecurring
+                                    ? 'text-rose-600 dark:text-rose-400'
+                                    : 'text-indigo-600 dark:text-indigo-400'
+                                }`}
+                                title={
+                                  cat.isUnderfundedForRecurring
+                                    ? 'Committed recurring bills exceed your budget target!'
+                                    : `${cat.recurringCount || 1} recurring bill(s) mapped to this envelope`
+                                }
+                              >
+                                {cat.isUnderfundedForRecurring ? (
+                                  <AlertTriangle className="w-2.5 h-2.5" />
+                                ) : (
+                                  <Repeat className="w-2.5 h-2.5" />
+                                )}
+                                ${Math.round(cat.committedRecurring || 0)} rec
+                              </span>
+                            </>
+                          )}
+                          {cat.rolloverEnabled && (cat.rolloverBalance || 0) > 0 && (
+                            <>
+                              <span>·</span>
+                              <span className="text-emerald-600 dark:text-emerald-400 font-semibold">
+                                +${Math.round(cat.rolloverBalance || 0)} rollover
+                              </span>
+                            </>
+                          )}
                           {(cat.threeMonthAvg || 0) > 0 && (
                             <>
                               <span>·</span>
@@ -197,24 +240,70 @@ export const ExpenseEnvelopesSection: React.FC<ExpenseEnvelopesSectionProps> = (
                       </div>
                     </div>
 
-                    {/* Pacing Progress Bar */}
-                    <div className="flex-1 max-w-md flex items-center gap-3">
-                      <div className="relative flex-1 h-2.5 bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden">
-                        <div
-                          className={`h-full rounded-full transition-all duration-300 ${progressColor}`}
-                          style={{ width: `${Math.min(100, cat.percentSpent)}%` }}
-                        />
-                        {monthPacingPercent > 0 && monthPacingPercent < 100 && (
+                    {/* Pacing Progress Bar + Safe/Day */}
+                    <div className="flex-1 max-w-md flex flex-col gap-1">
+                      <div className="flex items-center gap-3">
+                        <div className="relative flex-1 h-2.5 bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden">
+                          {(cat.committedRecurring || 0) > 0 && (cat.effectiveBudget || cat.budgeted) > 0 && (
+                            <div
+                              className="absolute inset-y-0 left-0 bg-indigo-400/35 dark:bg-indigo-400/30 rounded-full"
+                              style={{
+                                width: `${Math.min(
+                                  100,
+                                  Math.round(
+                                    ((cat.committedRecurring || 0) /
+                                      (cat.effectiveBudget || cat.budgeted)) *
+                                      100,
+                                  ),
+                                )}%`,
+                              }}
+                              title={`Committed recurring: $${formatCurrency(cat.committedRecurring || 0)}`}
+                            />
+                          )}
                           <div
-                            className="absolute top-0 bottom-0 w-0.5 bg-slate-700/70 dark:bg-white/70 z-10"
-                            style={{ left: `${monthPacingPercent}%` }}
-                            title={`Month pacing: ${monthPacingPercent}% elapsed`}
+                            className={`relative h-full rounded-full transition-all duration-300 ${progressColor}`}
+                            style={{ width: `${Math.min(100, cat.percentSpent)}%` }}
                           />
+                          {monthPacingPercent > 0 && monthPacingPercent < 100 && (
+                            <div
+                              className="absolute top-0 bottom-0 w-0.5 bg-slate-700/70 dark:bg-white/70 z-10"
+                              style={{ left: `${monthPacingPercent}%` }}
+                              title={`Month pacing: ${monthPacingPercent}% elapsed`}
+                            />
+                          )}
+                        </div>
+                        <span className="text-[11px] font-mono font-semibold text-slate-500 dark:text-slate-400 w-10 text-right shrink-0">
+                          {cat.percentSpent}%
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between text-[10px] text-slate-400">
+                        <span>
+                          {(cat.safePerDay || 0) > 0 && !isOver
+                            ? `Safe: $${formatCurrency(cat.safePerDay || 0)}/day`
+                            : isOver
+                              ? 'Over target'
+                              : ''}
+                        </span>
+                        {onToggleRollover && (
+                          <button
+                            type="button"
+                            onClick={() => onToggleRollover(cat)}
+                            className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded transition-colors cursor-pointer ${
+                              cat.rolloverEnabled
+                                ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 font-semibold'
+                                : 'hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-400'
+                            }`}
+                            title={
+                              cat.rolloverEnabled
+                                ? 'Rollover enabled — unspent balance carries into next month'
+                                : 'Enable rollover for this envelope'
+                            }
+                          >
+                            <RotateCcw className="w-2.5 h-2.5" />
+                            <span>Rollover</span>
+                          </button>
                         )}
                       </div>
-                      <span className="text-[11px] font-mono font-semibold text-slate-500 dark:text-slate-400 w-10 text-right shrink-0">
-                        {cat.percentSpent}%
-                      </span>
                     </div>
 
                     {/* Numbers & Inputs */}

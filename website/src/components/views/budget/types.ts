@@ -14,6 +14,8 @@ export interface BudgetEntryInput {
   category: string;
   type: 'income' | 'expense';
   budgetedAmount: number;
+  rolloverEnabled?: boolean;
+  sinkingFundTarget?: number | null;
 }
 
 export interface NewCategoryTargetInput {

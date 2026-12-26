@@ -33,6 +33,16 @@ export class UpdateBudgetEntryClassDto {
   @Min(0)
   @Max(1_000_000_000)
   budgetedAmount!: number;
+
+  @IsOptional()
+  @IsBoolean()
+  rolloverEnabled?: boolean;
+
+  @IsOptional()
+  @IsNumber({ allowNaN: false, allowInfinity: false })
+  @Min(0)
+  @Max(1_000_000_000)
+  sinkingFundTarget?: number | null;
 }
 
 export class UpdateBudgetClassDto {
@@ -55,4 +65,19 @@ export class CopyPreviousMonthDto {
   @IsString()
   @Matches(/^\d{4}-\d{2}$/)
   month!: string;
+}
+
+export class SmartSetupBudgetDto {
+  @IsString()
+  @Matches(/^\d{4}-\d{2}$/)
+  month!: string;
+
+  @IsOptional()
+  @IsBoolean()
+  adjustFuture?: boolean;
+}
+
+export class ToggleTransactionBudgetExclusionDto {
+  @IsBoolean()
+  excludeFromBudget!: boolean;
 }

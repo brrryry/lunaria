@@ -18,6 +18,7 @@ export const transactions = pgTable(
     category: text('category').default('Uncategorized').notNull(),
     subCategory: text('sub_category'),
     pending: boolean('pending').default(false).notNull(),
+    excludeFromBudget: boolean('exclude_from_budget').default(false).notNull(),
     notes: text('notes'),
     tags: jsonb('tags').$type<string[]>().default([]),
     logoUrl: text('logo_url'),
