@@ -16,7 +16,7 @@ import {
   UnsubscribePushDto,
   UpdatePreferencesClassDto,
 } from './notifications.dto.js';
-import { CurrentUserId, Public } from '../auth/auth.decorators.js';
+import { CurrentUserId } from '../auth/auth.decorators.js';
 
 @Controller('notifications')
 export class NotificationsController {
@@ -25,7 +25,6 @@ export class NotificationsController {
     private readonly pushService: PushService,
   ) {}
 
-  @Public()
   @Get('push/vapid-public-key')
   getVapidPublicKey() {
     return this.pushService.getVapidPublicKey();

@@ -1,8 +1,9 @@
-import { Injectable, Inject, Logger } from '@nestjs/common';
+import { BadRequestException, Injectable, Inject, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { eq, and, or, desc, sql, gte, lte } from 'drizzle-orm';
 import { Resend } from 'resend';
 import { DATABASE_TOKEN } from '../database/database.module.js';
+import { parseEmailWhitelist } from '../auth/whitelist.util.js';
 import { PushService } from './push.service.js';
 import {
   LunariaDb,
@@ -19,7 +20,7 @@ export interface UpdatePreferencesDto {
   emailEnabled?: boolean;
   pushEnabled?: boolean;
   inAppEnabled?: boolean;
-  emailAddress?: string;
+  emailAddress?: string | null;
 
   accountDisconnected?: boolean;
   accountDisconnectedEmail?: boolean;
@@ -190,7 +191,31 @@ export class NotificationsService {
     if (dto.emailEnabled !== undefined) updateData.emailEnabled = dto.emailEnabled;
     if (dto.pushEnabled !== undefined) updateData.pushEnabled = dto.pushEnabled;
     if (dto.inAppEnabled !== undefined) updateData.inAppEnabled = dto.inAppEnabled;
-    if (dto.emailAddress !== undefined) updateData.emailAddress = dto.emailAddress;
+    if (dto.emailAddress !== undefined) {
+      if (dto.emailAddress === null || dto.emailAddress.trim() === '') {
+        updateData.emailAddress = dto.emailAddress === null ? null : '';
+      } else {
+        const normalizedEmail = dto.emailAddress.trim().toLowerCase();
+        const [userRecord] = await this.db
+          .select({ email: users.email })
+          .from(users)
+          .where(eq(users.id, userId))
+          .limit(1);
+        const ownEmail = userRecord?.email?.trim().toLowerCase();
+        const whitelist = parseEmailWhitelist(
+          this.configService.get<string>('AUTH_WHITELIST_EMAILS'),
+        );
+        const isAllowed =
+          (ownEmail && normalizedEmail === ownEmail) ||
+          (whitelist.length > 0 && whitelist.includes(normalizedEmail));
+        if (!isAllowed) {
+          throw new BadRequestException(
+            'Notification email address must match your account email or an authorized whitelist address',
+          );
+        }
+        updateData.emailAddress = dto.emailAddress.trim();
+      }
+    }
 
     if (dto.accountDisconnected !== undefined) updateData.accountDisconnected = dto.accountDisconnected;
     if (dto.accountDisconnectedEmail !== undefined) updateData.accountDisconnectedEmail = dto.accountDisconnectedEmail;

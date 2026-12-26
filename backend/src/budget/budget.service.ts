@@ -564,32 +564,42 @@ export class BudgetService {
 
       const futureMonths = Array.from(futureMonthsSet).sort();
 
-      // 3. For each entry, upsert into future months
+      const dedupedEntryMap = new Map<string, UpdateBudgetDto['entries'][number]>();
       for (const entry of entries) {
-        for (const futureMonth of futureMonths) {
-          await this.db
-            .insert(categoryBudgets)
-            .values({
-              userId,
-              month: futureMonth,
-              category: entry.category,
-              subCategory: entry.subCategory || null,
-              type: entry.type || 'expense',
-              budgetedAmount: Number(entry.budgetedAmount) || 0,
-            })
-            .onConflictDoUpdate({
-              target: [
-                categoryBudgets.userId,
-                categoryBudgets.month,
-                categoryBudgets.category,
-                categoryBudgets.type,
-              ],
-              set: {
-                budgetedAmount: Number(entry.budgetedAmount) || 0,
-                updatedAt: new Date(),
-              },
-            });
-        }
+        dedupedEntryMap.set(`${entry.type || 'expense'}:${entry.category}`, entry);
+      }
+
+      const now = new Date();
+      const rows = Array.from(dedupedEntryMap.values()).flatMap((entry) =>
+        futureMonths.map((futureMonth) => ({
+          userId,
+          month: futureMonth,
+          category: entry.category,
+          subCategory: entry.subCategory || null,
+          type: entry.type || 'expense',
+          budgetedAmount: Number(entry.budgetedAmount) || 0,
+          updatedAt: now,
+        })),
+      );
+
+      const CHUNK_SIZE = 200;
+      for (let i = 0; i < rows.length; i += CHUNK_SIZE) {
+        const chunk = rows.slice(i, i + CHUNK_SIZE);
+        await this.db
+          .insert(categoryBudgets)
+          .values(chunk)
+          .onConflictDoUpdate({
+            target: [
+              categoryBudgets.userId,
+              categoryBudgets.month,
+              categoryBudgets.category,
+              categoryBudgets.type,
+            ],
+            set: {
+              budgetedAmount: sql`excluded.budgeted_amount`,
+              updatedAt: sql`excluded.updated_at`,
+            },
+          });
       }
 
       this.logger.log(
