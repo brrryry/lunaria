@@ -210,6 +210,11 @@ else
 
   echo "✅ Files successfully transferred."
 
+  if [ -f "${REPO_ROOT}/docker-compose.nas.yml" ]; then
+    echo "📦 Syncing docker-compose.nas.yml -> ${NAS_PATH}/compose.yaml..."
+    ssh "${SSH_OPTS[@]}" "${NAS_USER}@${NAS_HOST}" "cat > ${REMOTE_NAS_PATH}/compose.yaml" < "${REPO_ROOT}/docker-compose.nas.yml"
+  fi
+
   # ------------------------------------------------------------------------------
   # 4. Trigger Docker Build & Compose Up on NAS
   # ------------------------------------------------------------------------------
@@ -224,10 +229,18 @@ else
       exit 1
     fi
 
-    docker compose -f docker-compose.yml up -d --build --remove-orphans
-    echo ''
-    echo '📊 Container Status:'
-    docker compose -f docker-compose.yml ps
+    docker compose -f docker-compose.yml build
+    if [ -f compose.yaml ]; then
+      docker compose -f compose.yaml up -d --remove-orphans
+      echo ''
+      echo '📊 Container Status:'
+      docker compose -f compose.yaml ps
+    else
+      docker compose -f docker-compose.yml up -d --remove-orphans
+      echo ''
+      echo '📊 Container Status:'
+      docker compose -f docker-compose.yml ps
+    fi
   "
 fi
 
