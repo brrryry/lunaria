@@ -20,7 +20,10 @@ import {
   Building2,
   Clock,
   Trash2,
+  Download,
+  Plus,
 } from 'lucide-react';
+import { downloadCsv } from '@/lib/exportCsv';
 import {
   RecurringStreamItem,
   RecurringTransactionsResponse,
@@ -52,6 +55,14 @@ export const RecurringView: React.FC<RecurringViewProps> = () => {
   const [selectedFrequency, setSelectedFrequency] = useState<string>('ALL');
   const [toastMessage, setToastMessage] = useState<{ text: string; type: 'success' | 'info'; streamId?: string } | null>(null);
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
+  const [isAddingManual, setIsAddingManual] = useState<boolean>(false);
+  const [manualFlowType, setManualFlowType] = useState<'outflow' | 'inflow'>('outflow');
+  const [manualName, setManualName] = useState<string>('');
+  const [manualAmount, setManualAmount] = useState<string>('');
+  const [manualFrequency, setManualFrequency] = useState<RecurringFrequency>('MONTHLY');
+  const [manualCategory, setManualCategory] = useState<string>('');
+  const [manualLastDate, setManualLastDate] = useState<string>(() => new Date().toISOString().split('T')[0]);
+  const [isSubmittingManual, setIsSubmittingManual] = useState<boolean>(false);
 
   const getHeaders = () => {
     const token =
@@ -86,6 +97,60 @@ export const RecurringView: React.FC<RecurringViewProps> = () => {
   useEffect(() => {
     fetchRecurring();
   }, [fetchRecurring]);
+
+  const handleCreateManual = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!manualName.trim()) return;
+    const amt = parseFloat(manualAmount);
+    if (!amt || amt <= 0) return;
+
+    try {
+      setIsSubmittingManual(true);
+      const res = await fetch(`${API_BASE}/plaid/recurring/manual`, {
+        method: 'POST',
+        headers: getHeaders(),
+        credentials: 'include',
+        body: JSON.stringify({
+          flowType: manualFlowType,
+          merchantName: manualName.trim(),
+          category: manualCategory.trim() || undefined,
+          frequency: manualFrequency,
+          amount: amt,
+          lastDate: manualLastDate || undefined,
+        }),
+      });
+      if (res.ok) {
+        setManualName('');
+        setManualAmount('');
+        setManualCategory('');
+        setIsAddingManual(false);
+        setToastMessage({ text: `Added manual recurring item "${manualName.trim()}".`, type: 'success' });
+        setTimeout(() => setToastMessage(null), 3000);
+        await fetchRecurring(false);
+      }
+    } catch (err) {
+      console.error('Failed to add manual recurring item:', err);
+    } finally {
+      setIsSubmittingManual(false);
+    }
+  };
+
+  const handleDeleteManual = async (stream: RecurringStreamItem) => {
+    try {
+      const res = await fetch(`${API_BASE}/plaid/recurring/manual/${encodeURIComponent(stream.id)}`, {
+        method: 'DELETE',
+        headers: getHeaders(),
+        credentials: 'include',
+      });
+      if (res.ok) {
+        setToastMessage({ text: `Deleted "${stream.merchantName || stream.description}".`, type: 'info' });
+        setTimeout(() => setToastMessage(null), 3000);
+        await fetchRecurring(false);
+      }
+    } catch (err) {
+      console.error('Failed to delete manual recurring item:', err);
+    }
+  };
 
   // Dismiss recurring stream
   const handleDismiss = async (stream: RecurringStreamItem) => {
@@ -252,6 +317,57 @@ export const RecurringView: React.FC<RecurringViewProps> = () => {
         <div className="flex items-center gap-2">
           <button
             type="button"
+            onClick={() => setIsAddingManual((v) => !v)}
+            className="px-3 py-1.5 rounded-xl text-xs font-bold border border-indigo-500/30 bg-indigo-600 text-white hover:bg-indigo-500 transition-all flex items-center gap-1.5 cursor-pointer shadow-sm"
+            title="Add a manual recurring bill or income stream"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Add Manual</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (!data) return;
+              const allStreams = [
+                ...(data.outflows || []).map((s) => ({ ...s, flowType: 'Expense' })),
+                ...(data.inflows || []).map((s) => ({ ...s, flowType: 'Income' })),
+              ];
+              const headers = [
+                'Flow Type',
+                'Name / Merchant',
+                'Category',
+                'Frequency',
+                'Last Amount ($)',
+                'Avg Amount ($)',
+                'Last Date',
+                'Stream Status',
+                'Visibility',
+              ];
+              const rows = allStreams.map((s) => [
+                s.flowType,
+                s.merchantName || s.description || '',
+                s.category || 'Uncategorized',
+                FREQUENCY_LABELS[s.frequency] || s.frequency,
+                Number(s.lastAmount || 0).toFixed(2),
+                Number(s.averageAmount || 0).toFixed(2),
+                s.lastDate || '',
+                s.status || '',
+                s.isDismissed ? 'Dismissed' : 'Active',
+              ]);
+              const dateStamp = new Date().toISOString().split('T')[0];
+              downloadCsv(`lunaria-recurring-${dateStamp}.csv`, headers, rows);
+            }}
+            disabled={!data}
+            className="px-3 py-1.5 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-all flex items-center gap-1.5 cursor-pointer shadow-sm disabled:opacity-50"
+            title="Export recurring bills and subscriptions to CSV"
+          >
+            <Download className="w-3.5 h-3.5 text-purple-500 dark:text-purple-400" />
+            <span>Export CSV</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => {
               setIsSyncing(true);
               fetchRecurring(true);
@@ -265,6 +381,109 @@ export const RecurringView: React.FC<RecurringViewProps> = () => {
           </button>
         </div>
       </div>
+
+      {/* Add Manual Recurring Item Form */}
+      {isAddingManual && (
+        <form
+          onSubmit={handleCreateManual}
+          className="glass-panel rounded-2xl p-5 border border-indigo-500/30 space-y-4 animate-in fade-in duration-150"
+        >
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+              <Plus className="w-4 h-4 text-indigo-500" />
+              <span>Add Manual Recurring Bill or Income</span>
+            </h3>
+            <button
+              type="button"
+              onClick={() => setIsAddingManual(false)}
+              className="text-xs text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 cursor-pointer"
+            >
+              Cancel
+            </button>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
+            <div>
+              <label className="text-[10px] font-bold uppercase text-slate-500 block mb-1">Type</label>
+              <select
+                value={manualFlowType}
+                onChange={(e) => setManualFlowType(e.target.value as 'outflow' | 'inflow')}
+                className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-indigo-500 cursor-pointer"
+              >
+                <option value="outflow">Expense / Bill</option>
+                <option value="inflow">Income / Paycheck</option>
+              </select>
+            </div>
+            <div className="lg:col-span-2">
+              <label className="text-[10px] font-bold uppercase text-slate-500 block mb-1">Name / Merchant</label>
+              <input
+                type="text"
+                required
+                placeholder="e.g. Rent Check, Gym, Freelance Retainer"
+                value={manualName}
+                onChange={(e) => setManualName(e.target.value)}
+                className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-indigo-500"
+              />
+            </div>
+            <div>
+              <label className="text-[10px] font-bold uppercase text-slate-500 block mb-1">Amount ($)</label>
+              <input
+                type="number"
+                step="0.01"
+                min="0.01"
+                required
+                placeholder="0.00"
+                value={manualAmount}
+                onChange={(e) => setManualAmount(e.target.value)}
+                className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-indigo-500"
+              />
+            </div>
+            <div>
+              <label className="text-[10px] font-bold uppercase text-slate-500 block mb-1">Frequency</label>
+              <select
+                value={manualFrequency}
+                onChange={(e) => setManualFrequency(e.target.value as RecurringFrequency)}
+                className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-indigo-500 cursor-pointer"
+              >
+                <option value="MONTHLY">Monthly</option>
+                <option value="WEEKLY">Weekly</option>
+                <option value="BIWEEKLY">Bi-Weekly</option>
+                <option value="SEMI_MONTHLY">Semi-Monthly</option>
+                <option value="ANNUALLY">Annually</option>
+              </select>
+            </div>
+            <div className="flex items-end">
+              <button
+                type="submit"
+                disabled={isSubmittingManual}
+                className="w-full py-2 px-4 rounded-xl text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-500 transition-all shadow-md shadow-indigo-600/20 cursor-pointer disabled:opacity-50"
+              >
+                {isSubmittingManual ? 'Saving...' : 'Save Item'}
+              </button>
+            </div>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+            <div>
+              <label className="text-[10px] font-bold uppercase text-slate-500 block mb-1">Category (Optional)</label>
+              <input
+                type="text"
+                placeholder="e.g. Housing & Rent, Utilities & Bills"
+                value={manualCategory}
+                onChange={(e) => setManualCategory(e.target.value)}
+                className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-indigo-500"
+              />
+            </div>
+            <div>
+              <label className="text-[10px] font-bold uppercase text-slate-500 block mb-1">Last / Start Date</label>
+              <input
+                type="date"
+                value={manualLastDate}
+                onChange={(e) => setManualLastDate(e.target.value)}
+                className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-indigo-500"
+              />
+            </div>
+          </div>
+        </form>
+      )}
 
       {/* Top Metrics Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -570,7 +789,17 @@ export const RecurringView: React.FC<RecurringViewProps> = () => {
                     </div>
 
                     {/* Action button */}
-                    {activeTab === 'dismissed' ? (
+                    {stream.source === 'manual' ? (
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteManual(stream)}
+                        className="px-2.5 py-1.5 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-500/10 hover:border-rose-500/30 transition-all flex items-center gap-1.5 cursor-pointer opacity-80 group-hover:opacity-100"
+                        title="Delete manual recurring item"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span className="hidden sm:inline">Delete</span>
+                      </button>
+                    ) : activeTab === 'dismissed' ? (
                       <button
                         type="button"
                         onClick={() => handleRestore(stream)}

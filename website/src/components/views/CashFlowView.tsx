@@ -11,44 +11,43 @@ import {
   Layers,
   Info,
   PieChart,
+  Download,
 } from 'lucide-react';
-import { CashFlowWidget } from '../widgets/CashFlowWidget';
+import {
+  CashFlowWidget,
+  CASH_FLOW_TIMEFRAMES,
+  CashFlowTimeframeKey,
+  getCashFlowCutoffDate,
+} from '../widgets/CashFlowWidget';
 import { SpendingBreakdownWidget } from '../widgets/SpendingBreakdownWidget';
-import { isTransferOrCreditCardPayment } from '@/lib/transactions';
+import { isTransferOrCreditCardPayment, getTransactionDisplayCategory } from '@/lib/transactions';
+import { downloadCsv } from '@/lib/exportCsv';
 
 interface CashFlowViewProps {
   transactions?: any[];
+  onSelectCategory?: (category: string) => void;
 }
-
-const TIMEFRAMES = [
-  { key: '1M', label: 'Past Month', days: 30 },
-  { key: '3M', label: 'Past 3M', days: 90 },
-  { key: '6M', label: 'Past 6M', days: 180 },
-  { key: '1Y', label: 'Past 1Y', days: 365 },
-  { key: 'ALL', label: 'All Time', days: null },
-] as const;
-
-type TimeframeKey = (typeof TIMEFRAMES)[number]['key'];
 
 export const CashFlowView: React.FC<CashFlowViewProps> = ({
   transactions = [],
+  onSelectCategory,
 }) => {
-  const [selectedTimeframe, setSelectedTimeframe] = useState<TimeframeKey>('1M');
+  const [selectedTimeframe, setSelectedTimeframe] = useState<CashFlowTimeframeKey>('1M');
   const [excludeTransfers, setExcludeTransfers] = useState<boolean>(true);
 
   const activeTimeframeObj = useMemo(
-    () => TIMEFRAMES.find((t) => t.key === selectedTimeframe) || TIMEFRAMES[0],
+    () =>
+      CASH_FLOW_TIMEFRAMES.find((t) => t.key === selectedTimeframe) ||
+      CASH_FLOW_TIMEFRAMES[0],
     [selectedTimeframe],
   );
 
   // Filter transactions by selected timeframe
   const filteredTransactions = useMemo(() => {
-    if (selectedTimeframe === 'ALL' || !activeTimeframeObj.days) {
+    const cutoffStr = getCashFlowCutoffDate(selectedTimeframe, activeTimeframeObj.days);
+    if (!cutoffStr) {
       return transactions;
     }
-    const cutoff = new Date();
-    cutoff.setDate(cutoff.getDate() - activeTimeframeObj.days);
-    const cutoffStr = cutoff.toISOString().split('T')[0];
     return transactions.filter((tx) => (tx.date || '') >= cutoffStr);
   }, [transactions, selectedTimeframe, activeTimeframeObj]);
 
@@ -124,7 +123,7 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
         <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 self-start sm:self-auto min-w-0 max-w-full">
           {/* Timeframe Pills */}
           <div className="flex items-center p-1 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-inner max-w-full overflow-x-auto">
-            {TIMEFRAMES.map((tf) => {
+            {CASH_FLOW_TIMEFRAMES.map((tf) => {
               const isActive = selectedTimeframe === tf.key;
               return (
                 <button
@@ -137,7 +136,7 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
                       : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-slate-800/60'
                   }`}
                 >
-                  {tf.key}
+                  {tf.label}
                 </button>
               );
             })}
@@ -161,6 +160,41 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
             <Layers className="w-3.5 h-3.5" />
             <span>{excludeTransfers ? 'True Expenses' : 'All Outflows'}</span>
           </button>
+
+          {/* Export CSV */}
+          <button
+            type="button"
+            onClick={() => {
+              const catTotals = new Map<string, { income: number; expense: number; count: number }>();
+              for (const tx of filteredTransactions) {
+                if (excludeTransfers && isTransferOrCreditCardPayment(tx)) continue;
+                const amt = Number(tx.amount) || 0;
+                const cat = getTransactionDisplayCategory(tx);
+                const cur = catTotals.get(cat) || { income: 0, expense: 0, count: 0 };
+                if (amt < 0) cur.income += Math.abs(amt);
+                else cur.expense += amt;
+                cur.count += 1;
+                catTotals.set(cat, cur);
+              }
+              const headers = ['Category', 'Transaction Count', 'Total Income ($)', 'Total Expenses ($)', 'Net ($)'];
+              const rows = Array.from(catTotals.entries())
+                .sort((a, b) => (b[1].expense + b[1].income) - (a[1].expense + a[1].income))
+                .map(([cat, stats]) => [
+                  cat,
+                  stats.count,
+                  stats.income.toFixed(2),
+                  stats.expense.toFixed(2),
+                  (stats.income - stats.expense).toFixed(2),
+                ]);
+              rows.push(['TOTAL', filteredTransactions.length, income.toFixed(2), spent.toFixed(2), netSurplus.toFixed(2)]);
+              downloadCsv(`lunaria-cashflow-${selectedTimeframe.toLowerCase()}.csv`, headers, rows);
+            }}
+            className="px-3 py-1.5 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-all flex items-center gap-1.5 cursor-pointer shadow-sm"
+            title="Export cash flow summary to CSV"
+          >
+            <Download className="w-3.5 h-3.5 text-purple-500 dark:text-purple-400" />
+            <span>Export CSV</span>
+          </button>
         </div>
       </div>
 
@@ -174,7 +208,7 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
             </span>
           </div>
           <span className="text-slate-500 hidden sm:inline">
-            Showing {filteredTransactions.length} transactions across {activeTimeframeObj.label}
+            Showing {filteredTransactions.length} transactions across {activeTimeframeObj.fullLabel}
           </span>
         </div>
       )}
@@ -193,7 +227,7 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
             ${income.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
           </div>
           <p className="text-[11px] text-slate-500 mt-1">
-            {monthsSpan > 1 ? `~$${monthlyAverageEarned.toFixed(0)}/mo average` : `${activeTimeframeObj.label} deposits & income`}
+            {monthsSpan > 1 ? `~$${monthlyAverageEarned.toFixed(0)}/mo average` : `${activeTimeframeObj.fullLabel} deposits & income`}
           </p>
         </div>
 
@@ -209,7 +243,7 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
             ${spent.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
           </div>
           <p className="text-[11px] text-slate-500 mt-1">
-            {monthsSpan > 1 ? `~$${monthlyAverageSpent.toFixed(0)}/mo average` : `${activeTimeframeObj.label} living expenses`}
+            {monthsSpan > 1 ? `~$${monthlyAverageSpent.toFixed(0)}/mo average` : `${activeTimeframeObj.fullLabel} living expenses`}
           </p>
         </div>
 
@@ -260,8 +294,8 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
       <div className="w-full">
         <CashFlowWidget
           transactions={filteredTransactions}
-          title={`${activeTimeframeObj.label} Cash Flow Dynamics`}
-          timeframeLabel={activeTimeframeObj.label}
+          title={`${activeTimeframeObj.fullLabel} Cash Flow Dynamics`}
+          timeframeLabel={activeTimeframeObj.fullLabel}
           excludeTransfers={excludeTransfers}
         />
       </div>
@@ -275,7 +309,7 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
               <span>Cash Flow Distribution</span>
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Interactive breakdown of living expenses and income streams for {activeTimeframeObj.label.toLowerCase()}.
+              Interactive breakdown of living expenses and income streams for {activeTimeframeObj.fullLabel.toLowerCase()}.
             </p>
           </div>
         </div>
@@ -283,8 +317,9 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
         <div className="w-full">
           <SpendingBreakdownWidget
             transactions={filteredTransactions}
-            timeframeLabel={activeTimeframeObj.label}
+            timeframeLabel={activeTimeframeObj.fullLabel}
             excludeTransfers={excludeTransfers}
+            onSelectCategory={onSelectCategory}
           />
         </div>
       </div>

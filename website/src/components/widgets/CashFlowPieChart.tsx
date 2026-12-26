@@ -25,6 +25,7 @@ interface CashFlowPieChartProps {
   valuePrefix?: string;
   accentColor?: string;
   secondaryAction?: React.ReactNode;
+  onViewCategoryTransactions?: (categoryLabel: string) => void;
 }
 
 export const CashFlowPieChart: React.FC<CashFlowPieChartProps> = ({
@@ -39,6 +40,7 @@ export const CashFlowPieChart: React.FC<CashFlowPieChartProps> = ({
   valuePrefix = '$',
   accentColor = 'text-indigo-400',
   secondaryAction,
+  onViewCategoryTransactions,
 }) => {
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -330,6 +332,19 @@ export const CashFlowPieChart: React.FC<CashFlowPieChartProps> = ({
                           ))}
                         </div>
                       </div>
+                    )}
+
+                    {onViewCategoryTransactions && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onViewCategoryTransactions(item.label);
+                        }}
+                        className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
+                      >
+                        <span>View {item.label} transactions →</span>
+                      </button>
                     )}
                   </div>
                 )}

@@ -26,9 +26,19 @@ export interface RecurringStreamItem {
   isActive: boolean;
   status: RecurringStatus;
   isDismissed?: boolean;
-  source: 'plaid' | 'heuristic';
+  source: 'plaid' | 'heuristic' | 'manual';
   transactionCount?: number;
   transactionIds?: string[];
+}
+
+export interface CreateManualRecurringDto {
+  flowType: 'inflow' | 'outflow';
+  merchantName: string;
+  description?: string;
+  category?: string;
+  frequency: RecurringFrequency;
+  amount: number;
+  lastDate?: string;
 }
 
 export interface RecurringSummary {

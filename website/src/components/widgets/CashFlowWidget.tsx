@@ -14,7 +14,7 @@ import { isTransferOrCreditCardPayment } from '@/lib/transactions';
 export type AggregationPeriod = 'monthly' | 'quarterly' | 'yearly';
 
 export const CASH_FLOW_TIMEFRAMES = [
-  { key: '1M', label: '1M', fullLabel: 'Past Month', days: 30 },
+  { key: '1M', label: 'MTD', fullLabel: 'Month to Date', days: null },
   { key: '3M', label: '3M', fullLabel: 'Past 3M', days: 90 },
   { key: '6M', label: '6M', fullLabel: 'Past 6M', days: 180 },
   { key: '1Y', label: '1Y', fullLabel: 'Past 1Y', days: 365 },
@@ -22,6 +22,23 @@ export const CASH_FLOW_TIMEFRAMES = [
 ] as const;
 
 export type CashFlowTimeframeKey = (typeof CASH_FLOW_TIMEFRAMES)[number]['key'];
+
+export function getCashFlowCutoffDate(
+  timeframeKey: CashFlowTimeframeKey,
+  days: number | null,
+): string | null {
+  if (timeframeKey === 'ALL') return null;
+  const now = new Date();
+  if (timeframeKey === '1M') {
+    const year = now.getFullYear();
+    const month = String(now.getMonth() + 1).padStart(2, '0');
+    return `${year}-${month}-01`;
+  }
+  if (!days) return null;
+  const cutoff = new Date(now);
+  cutoff.setDate(cutoff.getDate() - days);
+  return cutoff.toISOString().split('T')[0];
+}
 
 interface CashFlowWidgetProps {
   transactions?: any[];
@@ -58,12 +75,10 @@ export const CashFlowWidget: React.FC<CashFlowWidgetProps> = ({
     if (timeframeLabel) {
       return transactions;
     }
-    if (selectedTimeframe === 'ALL' || !activeTimeframeObj.days) {
+    const cutoffStr = getCashFlowCutoffDate(selectedTimeframe, activeTimeframeObj.days);
+    if (!cutoffStr) {
       return transactions;
     }
-    const cutoff = new Date();
-    cutoff.setDate(cutoff.getDate() - activeTimeframeObj.days);
-    const cutoffStr = cutoff.toISOString().split('T')[0];
     return transactions.filter((tx) => (tx.date || '') >= cutoffStr);
   }, [transactions, selectedTimeframe, activeTimeframeObj, timeframeLabel]);
 

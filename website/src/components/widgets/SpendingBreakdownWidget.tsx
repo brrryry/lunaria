@@ -8,7 +8,11 @@ import {
   resolveDisplayCategory,
 } from '@/lib/transactions';
 import { CashFlowPieChart } from './CashFlowPieChart';
-import { CASH_FLOW_TIMEFRAMES, CashFlowTimeframeKey } from './CashFlowWidget';
+import {
+  CASH_FLOW_TIMEFRAMES,
+  CashFlowTimeframeKey,
+  getCashFlowCutoffDate,
+} from './CashFlowWidget';
 
 export { resolveDisplayCategory };
 
@@ -44,6 +48,7 @@ interface SpendingBreakdownWidgetProps {
   excludeTransfers?: boolean;
   defaultTimeframe?: CashFlowTimeframeKey;
   allowTypeToggle?: boolean;
+  onSelectCategory?: (category: string) => void;
 }
 
 export const SpendingBreakdownWidget: React.FC<SpendingBreakdownWidgetProps> = ({
@@ -52,6 +57,7 @@ export const SpendingBreakdownWidget: React.FC<SpendingBreakdownWidgetProps> = (
   excludeTransfers: propExcludeTransfers,
   defaultTimeframe = '1M',
   allowTypeToggle = true,
+  onSelectCategory,
 }) => {
   const [internalExcludeTransfers, setInternalExcludeTransfers] = useState(true);
   const excludeTransfers =
@@ -74,12 +80,10 @@ export const SpendingBreakdownWidget: React.FC<SpendingBreakdownWidgetProps> = (
     if (timeframeLabel) {
       return transactions;
     }
-    if (selectedTimeframe === 'ALL' || !activeTimeframeObj.days) {
+    const cutoffStr = getCashFlowCutoffDate(selectedTimeframe, activeTimeframeObj.days);
+    if (!cutoffStr) {
       return transactions;
     }
-    const cutoff = new Date();
-    cutoff.setDate(cutoff.getDate() - activeTimeframeObj.days);
-    const cutoffStr = cutoff.toISOString().split('T')[0];
     return transactions.filter((tx) => (tx.date || '') >= cutoffStr);
   }, [transactions, selectedTimeframe, activeTimeframeObj, timeframeLabel]);
 
@@ -326,6 +330,7 @@ export const SpendingBreakdownWidget: React.FC<SpendingBreakdownWidgetProps> = (
       }
       accentColor={flowType === 'expenses' ? 'text-rose-400' : 'text-emerald-400'}
       secondaryAction={propExcludeTransfers === undefined ? secondaryAction : undefined}
+      onViewCategoryTransactions={onSelectCategory}
     />
   );
 };

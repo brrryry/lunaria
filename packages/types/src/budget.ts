@@ -6,6 +6,7 @@ export interface CategoryBudgetEntry {
   actual: number;
   remaining: number;
   percentSpent: number;
+  threeMonthAvg?: number;
 }
 
 export interface MonthlyBudgetSummary {
