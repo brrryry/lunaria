@@ -64,8 +64,12 @@ function createMockDb(userResult: MockUserRow | null = mockUser) {
     orderBy: orderByFn,
     limit: limitFn,
   });
+  const returningFn = vi.fn().mockResolvedValue(userResult ? [userResult] : []);
+  const updateWhereFn = vi.fn().mockReturnValue({ returning: returningFn });
+  const setFn = vi.fn().mockReturnValue({ where: updateWhereFn });
   return {
     select: vi.fn().mockReturnValue({ from: fromFn }),
+    update: vi.fn().mockReturnValue({ set: setFn }),
   } as any;
 }
 
@@ -83,6 +87,13 @@ function createUnsignedNoneToken(payload: Record<string, unknown>): string {
   const header = Buffer.from(JSON.stringify({ alg: 'none', typ: 'JWT' })).toString('base64url');
   const body = Buffer.from(JSON.stringify(payload)).toString('base64url');
   return `${header}.${body}.`;
+}
+
+function tamperJwtPayload(token: string, patch: Record<string, unknown>): string {
+  const [header, payload, signature] = token.split('.');
+  const decoded = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+  const modified = Buffer.from(JSON.stringify({ ...decoded, ...patch })).toString('base64url');
+  return `${header}.${modified}.${signature}`;
 }
 
 function mockGoogleFetch(userInfo: Record<string, unknown>) {
@@ -124,22 +135,35 @@ describe('Auth, OAuth CSRF, secret validation, cookie clearing, and CORS hardeni
   });
 
   describe('AuthService JWT algorithm pinning', () => {
-    it('accepts valid HS256 tokens created by createJwtToken and rejects none/HS384 tokens', () => {
+    it('accepts valid HS256 tokens created by createJwtToken', () => {
       const service = new AuthService(createMockDb(mockUser), createMockConfig());
       const hs256Token = service.createJwtToken(mockUser);
       const decodedHeader = jwt.decode(hs256Token, { complete: true })?.header;
       expect(decodedHeader?.alg).toBe('HS256');
       expect(service.verifyToken(hs256Token).sub).toBe(mockUser.id);
+    });
 
+    it('rejects alg none tokens', () => {
+      const service = new AuthService(createMockDb(mockUser), createMockConfig());
       const noneToken = createUnsignedNoneToken({ sub: mockUser.id, email: mockUser.email });
       expect(() => service.verifyToken(noneToken)).toThrow(UnauthorizedException);
+    });
 
+    it('rejects HS384 tokens signed with the same secret', () => {
+      const service = new AuthService(createMockDb(mockUser), createMockConfig());
       const hs384Token = jwt.sign(
         { sub: mockUser.id, email: mockUser.email, name: mockUser.fullName },
         TEST_SECRET,
         { algorithm: 'HS384', expiresIn: '7d' },
       );
       expect(() => service.verifyToken(hs384Token)).toThrow(UnauthorizedException);
+    });
+
+    it('rejects tokens with tampered payloads', () => {
+      const service = new AuthService(createMockDb(mockUser), createMockConfig());
+      const validToken = service.createJwtToken(mockUser);
+      const tamperedToken = tamperJwtPayload(validToken, { email: 'attacker@example.com' });
+      expect(() => service.verifyToken(tamperedToken)).toThrow(UnauthorizedException);
     });
   });
 
@@ -159,7 +183,36 @@ describe('Auth, OAuth CSRF, secret validation, cookie clearing, and CORS hardeni
       );
     });
 
-    it('accepts Google profiles when verified_email is true', async () => {
+    it('rejects Google profiles when verified_email is missing', async () => {
+      mockGoogleFetch({
+        id: 'google-123',
+        email: 'user@lunaria.finance',
+        name: 'Jordan Bell',
+        picture: 'https://example.com/pic.png',
+      });
+
+      const service = new AuthService(createMockDb(mockUser), createMockConfig());
+      await expect(service.exchangeGoogleCode('auth-code')).rejects.toBeInstanceOf(
+        UnauthorizedException,
+      );
+    });
+
+    it('rejects Google profiles when verified_email is string "true"', async () => {
+      mockGoogleFetch({
+        id: 'google-123',
+        email: 'user@lunaria.finance',
+        name: 'Jordan Bell',
+        picture: 'https://example.com/pic.png',
+        verified_email: 'true',
+      });
+
+      const service = new AuthService(createMockDb(mockUser), createMockConfig());
+      await expect(service.exchangeGoogleCode('auth-code')).rejects.toBeInstanceOf(
+        UnauthorizedException,
+      );
+    });
+
+    it('accepts Google profiles when verified_email is boolean true', async () => {
       mockGoogleFetch({
         id: 'google-123',
         email: 'user@lunaria.finance',
@@ -180,7 +233,7 @@ describe('Auth, OAuth CSRF, secret validation, cookie clearing, and CORS hardeni
   });
 
   describe('AuthService.authenticateRequest agent key hardening', () => {
-    it('rejects placeholder agent API key values and short keys', async () => {
+    it('rejects placeholder agent API key values and keys shorter than 16 chars', async () => {
       const placeholderService = new AuthService(
         createMockDb(mockUser),
         createMockConfig({ LUNARIA_AGENT_API_KEY: PLACEHOLDER_AGENT_KEY }),
@@ -204,7 +257,7 @@ describe('Auth, OAuth CSRF, secret validation, cookie clearing, and CORS hardeni
         ),
       ).rejects.toBeInstanceOf(UnauthorizedException);
 
-      const shortKey = 'short-key-12345';
+      const shortKey = 'a'.repeat(15);
       const shortService = new AuthService(
         createMockDb(mockUser),
         createMockConfig({ LUNARIA_AGENT_API_KEY: shortKey }),
@@ -215,6 +268,20 @@ describe('Auth, OAuth CSRF, secret validation, cookie clearing, and CORS hardeni
           { allowAgentKey: true },
         ),
       ).rejects.toBeInstanceOf(UnauthorizedException);
+    });
+
+    it('accepts a valid 16-char agent key via x-api-key', async () => {
+      const agentKey = 'k'.repeat(16);
+      const service = new AuthService(
+        createMockDb(mockUser),
+        createMockConfig({ LUNARIA_AGENT_API_KEY: agentKey }),
+      );
+
+      const authUser = await service.authenticateRequest(
+        { headers: { 'x-api-key': agentKey } },
+        { allowAgentKey: true },
+      );
+      expect(authUser.authMethod).toBe('agent_key');
     });
 
     it('rejects agent key sent via Authorization Bearer header and accepts x-api-key', async () => {
@@ -240,8 +307,9 @@ describe('Auth, OAuth CSRF, secret validation, cookie clearing, and CORS hardeni
   });
 
   describe('AuthController OAuth CSRF state and redirect/cookie hardening', () => {
-    it('sets HttpOnly lunaria_oauth_state cookie and passes matching state in Google auth URL', () => {
-      const config = createMockConfig();
+    it('sets HttpOnly SameSite=Lax lunaria_oauth_state cookie, matching state, and configured redirect_uri', () => {
+      const callbackUrl = 'https://api.lunaria.finance/api/auth/google/callback';
+      const config = createMockConfig({ GOOGLE_CALLBACK_URL: callbackUrl });
       const service = new AuthService(createMockDb(mockUser), config);
       const controller = new AuthController(service, config);
       const res = createMockResponse();
@@ -263,51 +331,52 @@ describe('Auth, OAuth CSRF, secret validation, cookie clearing, and CORS hardeni
       expect(res.redirect).toHaveBeenCalledTimes(1);
       const redirectUrl = new URL(res.redirect.mock.calls[0][0]);
       expect(redirectUrl.searchParams.get('state')).toBe(cookieValue);
+      expect(redirectUrl.searchParams.get('redirect_uri')).toBe(callbackUrl);
+
+      const attackerRes = createMockResponse();
+      (controller.googleAuth as any)(attackerRes, {
+        query: { redirect_uri: 'https://evil.example/callback' },
+        redirect_uri: 'https://evil.example/callback',
+      });
+      const attackerRedirectUrl = new URL(attackerRes.redirect.mock.calls[0][0]);
+      expect(attackerRedirectUrl.searchParams.get('redirect_uri')).toBe(callbackUrl);
     });
 
-    it('rejects missing or mismatched OAuth state and clears state cookie', async () => {
+    it('clears state cookie and rejects invalid OAuth state without exchanging code', async () => {
       const config = createMockConfig();
       const service = new AuthService(createMockDb(mockUser), config);
       const exchangeSpy = vi.spyOn(service, 'exchangeGoogleCode');
       const controller = new AuthController(service, config);
-
-      const missingRes = createMockResponse();
-      await controller.googleCallback(
-        'auth-code',
-        '',
-        'some-state',
-        { cookies: {} } as any,
-        missingRes,
-      );
-      expect(missingRes.clearCookie).toHaveBeenCalledWith('lunaria_oauth_state', {
+      const expectedClearOptions = {
         httpOnly: true,
         secure: false,
         sameSite: 'lax',
         path: '/api/auth/google/callback',
-      });
-      expect(missingRes.redirect).toHaveBeenCalledWith(
-        'http://localhost:3000/auth/callback?error=invalid_oauth_state',
-      );
-      expect(exchangeSpy).not.toHaveBeenCalled();
+      };
 
-      const mismatchRes = createMockResponse();
-      await controller.googleCallback(
-        'auth-code',
-        '',
-        'wrong-state',
-        { cookies: { lunaria_oauth_state: 'expected-state' } } as any,
-        mismatchRes,
-      );
-      expect(mismatchRes.clearCookie).toHaveBeenCalledWith('lunaria_oauth_state', {
-        httpOnly: true,
-        secure: false,
-        sameSite: 'lax',
-        path: '/api/auth/google/callback',
-      });
-      expect(mismatchRes.redirect).toHaveBeenCalledWith(
-        'http://localhost:3000/auth/callback?error=invalid_oauth_state',
-      );
-      expect(exchangeSpy).not.toHaveBeenCalled();
+      const invalidCases: Array<[string, string, any]> = [
+        ['missing cookie', 'some-state', { cookies: {} }],
+        ['undefined req.cookies', 'some-state', {}],
+        ['empty cookie string', 'some-state', { cookies: { lunaria_oauth_state: '' } }],
+        ['empty query state', '', { cookies: { lunaria_oauth_state: 'a'.repeat(64) } }],
+        ['empty cookie and empty query state', '', { cookies: { lunaria_oauth_state: '' } }],
+        ['mismatched state', 'wrong-state', { cookies: { lunaria_oauth_state: 'expected-state' } }],
+      ];
+
+      for (const [label, queryState, req] of invalidCases) {
+        exchangeSpy.mockClear();
+        const res = createMockResponse();
+        await controller.googleCallback('auth-code', '', queryState, req, res);
+
+        expect(res.clearCookie, label).toHaveBeenCalledWith(
+          'lunaria_oauth_state',
+          expectedClearOptions,
+        );
+        expect(res.redirect, label).toHaveBeenCalledWith(
+          'http://localhost:3000/auth/callback?error=invalid_oauth_state',
+        );
+        expect(exchangeSpy, label).not.toHaveBeenCalled();
+      }
     });
 
     it('accepts matching OAuth state, clears state cookie, and omits email from unauthorized_email redirect', async () => {
@@ -342,6 +411,51 @@ describe('Auth, OAuth CSRF, secret validation, cookie clearing, and CORS hardeni
       );
     });
 
+    it('sets HttpOnly Secure SameSite=Lax path=/ lunaria_token cookie on authorized login in production', async () => {
+      process.env.NODE_ENV = 'production';
+      const config = createMockConfig({
+        FRONTEND_URL: 'https://app.lunaria.finance',
+        AUTH_WHITELIST_EMAILS: mockUser.email,
+      });
+      const service = new AuthService(createMockDb(mockUser), config);
+      vi.spyOn(service, 'exchangeGoogleCode').mockResolvedValue({
+        googleId: mockUser.googleId!,
+        email: mockUser.email,
+        name: mockUser.fullName,
+        avatarUrl: mockUser.avatarUrl,
+      });
+      const controller = new AuthController(service, config);
+      const res = createMockResponse();
+      const state = 'f'.repeat(64);
+
+      await controller.googleCallback(
+        'auth-code',
+        '',
+        state,
+        { cookies: { lunaria_oauth_state: state } } as any,
+        res,
+      );
+
+      expect(res.clearCookie).toHaveBeenCalledWith('lunaria_oauth_state', {
+        httpOnly: true,
+        secure: true,
+        sameSite: 'lax',
+        path: '/api/auth/google/callback',
+      });
+      expect(res.cookie).toHaveBeenCalledWith(
+        'lunaria_token',
+        expect.any(String),
+        expect.objectContaining({
+          httpOnly: true,
+          secure: true,
+          sameSite: 'lax',
+          path: '/',
+        }),
+      );
+      const [, token] = res.cookie.mock.calls.find(([name]: [string]) => name === 'lunaria_token');
+      expect(service.verifyToken(token).sub).toBe(mockUser.id);
+    });
+
     it('clears lunaria_token with matching cookie attributes on logout', async () => {
       process.env.NODE_ENV = 'production';
       const config = createMockConfig();
@@ -374,7 +488,47 @@ describe('Auth, OAuth CSRF, secret validation, cookie clearing, and CORS hardeni
       });
     }
 
-    it('rejects weak secrets, placeholder/short agent keys, and empty CORS_ORIGIN in production', async () => {
+    it('skips production secret validation outside production', async () => {
+      const { validateProductionSecrets } = await import('../backend/src/common/startup-config');
+      const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => {
+        throw new Error('process.exit called');
+      }) as any);
+      const logger = { error: vi.fn() } as any;
+      const insecureConfig = createMockConfig({
+        JWT_SECRET: '',
+        ENCRYPTION_KEY: '',
+        DATABASE_URL: 'postgres://postgres:postgres@localhost:5432/lunaria',
+        ALLOW_DEV_AUTH_BYPASS: 'true',
+        AUTH_WHITELIST_EMAILS: '',
+        CORS_ORIGIN: '',
+      });
+
+      for (const env of ['development', 'test']) {
+        process.env.NODE_ENV = env;
+        exitSpy.mockClear();
+        expect(() => validateProductionSecrets(insecureConfig, logger), env).not.toThrow();
+        expect(exitSpy, env).not.toHaveBeenCalled();
+      }
+    });
+
+    it.each<Array<[string, Record<string, string | undefined>]>[number]>([
+      ['missing JWT_SECRET', { JWT_SECRET: undefined }],
+      ['short JWT_SECRET', { JWT_SECRET: 'a'.repeat(31) }],
+      ['default JWT_SECRET substring >= 32 chars', { JWT_SECRET: 'prefix-lunaria-super-secret-' + 'x'.repeat(20) }],
+      ['missing ENCRYPTION_KEY', { ENCRYPTION_KEY: undefined }],
+      ['short ENCRYPTION_KEY', { ENCRYPTION_KEY: 'b'.repeat(31) }],
+      ['default ENCRYPTION_KEY prefix >= 32 chars', { ENCRYPTION_KEY: '0123456789abcdef' + 'z'.repeat(32) }],
+      ['short LUNARIA_AGENT_API_KEY', { LUNARIA_AGENT_API_KEY: 'c'.repeat(31) }],
+      ['placeholder LUNARIA_AGENT_API_KEY', { LUNARIA_AGENT_API_KEY: PLACEHOLDER_AGENT_KEY }],
+      ['your_ prefix LUNARIA_AGENT_API_KEY >= 32 chars', { LUNARIA_AGENT_API_KEY: 'your_' + 'x'.repeat(40) }],
+      ['missing DATABASE_URL', { DATABASE_URL: undefined }],
+      ['default DATABASE_URL credentials', { DATABASE_URL: 'postgres://postgres:postgres@db:5432/lunaria' }],
+      ['ALLOW_DEV_AUTH_BYPASS true', { ALLOW_DEV_AUTH_BYPASS: 'true' }],
+      ['empty AUTH_WHITELIST_EMAILS', { AUTH_WHITELIST_EMAILS: '' }],
+      ['whitespace AUTH_WHITELIST_EMAILS', { AUTH_WHITELIST_EMAILS: '   ' }],
+      ['empty CORS_ORIGIN', { CORS_ORIGIN: '' }],
+      ['whitespace CORS_ORIGIN', { CORS_ORIGIN: '   ' }],
+    ])('exits with code 1 in production when %s', async (label, override) => {
       process.env.NODE_ENV = 'production';
       const { validateProductionSecrets } = await import('../backend/src/common/startup-config');
       const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => {
@@ -382,46 +536,50 @@ describe('Auth, OAuth CSRF, secret validation, cookie clearing, and CORS hardeni
       }) as any);
       const logger = { error: vi.fn() } as any;
 
-      const cases: Array<[string, Record<string, string | undefined>]> = [
-        ['short JWT_SECRET', { JWT_SECRET: 'short-jwt-secret' }],
-        ['short ENCRYPTION_KEY', { ENCRYPTION_KEY: 'short-enc-key' }],
-        ['short LUNARIA_AGENT_API_KEY', { LUNARIA_AGENT_API_KEY: 'too-short-agent-key' }],
-        ['placeholder LUNARIA_AGENT_API_KEY', { LUNARIA_AGENT_API_KEY: PLACEHOLDER_AGENT_KEY }],
-        ['empty CORS_ORIGIN', { CORS_ORIGIN: '   ' }],
-      ];
+      expect(() => validateProductionSecrets(validProdConfig(override), logger), label).toThrow(
+        'process.exit called',
+      );
+      expect(exitSpy, label).toHaveBeenCalledWith(1);
+    });
 
-      for (const [label, override] of cases) {
-        exitSpy.mockClear();
-        logger.error.mockClear();
-        expect(() => validateProductionSecrets(validProdConfig(override), logger), label).toThrow(
-          'process.exit called',
-        );
-        expect(exitSpy, label).toHaveBeenCalledWith(1);
-      }
+    it('passes in production when LUNARIA_AGENT_API_KEY is unset, empty, or valid', async () => {
+      process.env.NODE_ENV = 'production';
+      const { validateProductionSecrets } = await import('../backend/src/common/startup-config');
+      const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => {
+        throw new Error('process.exit called');
+      }) as any);
+      const logger = { error: vi.fn() } as any;
 
-      exitSpy.mockClear();
+      expect(() => validateProductionSecrets(validProdConfig({ LUNARIA_AGENT_API_KEY: undefined }), logger)).not.toThrow();
       expect(() => validateProductionSecrets(validProdConfig({ LUNARIA_AGENT_API_KEY: '' }), logger)).not.toThrow();
       expect(() => validateProductionSecrets(validProdConfig(), logger)).not.toThrow();
       expect(exitSpy).not.toHaveBeenCalled();
     });
 
-    it('omits localhost origins in production and includes them outside production', async () => {
+    it('omits default localhost origins in production, trims whitespace, and filters blanks', async () => {
       const { resolveCorsOrigins } = await import('../backend/src/common/startup-config');
-      const cfg = createMockConfig({ CORS_ORIGIN: 'https://app.lunaria.finance, https://m.lunaria.finance' });
+      const mixedCfg = createMockConfig({
+        CORS_ORIGIN: ' https://a.com , ,   , https://b.com ',
+      });
 
-      expect(resolveCorsOrigins(cfg, true)).toEqual([
-        'https://app.lunaria.finance',
-        'https://m.lunaria.finance',
-      ]);
+      const prodOrigins = resolveCorsOrigins(mixedCfg, true);
+      expect(prodOrigins).toEqual(['https://a.com', 'https://b.com']);
+      expect(prodOrigins).not.toContain('http://localhost:3000');
+      expect(prodOrigins).not.toContain('http://127.0.0.1:3003');
       expect(resolveCorsOrigins(createMockConfig({ CORS_ORIGIN: '' }), true)).toEqual([]);
+    });
 
-      const devOrigins = resolveCorsOrigins(cfg, false);
+    it('includes localhost dev origins outside production alongside trimmed configured origins', async () => {
+      const { resolveCorsOrigins } = await import('../backend/src/common/startup-config');
+      const devCfg = createMockConfig({ CORS_ORIGIN: ' https://a.com , , https://b.com ' });
+      const devOrigins = resolveCorsOrigins(devCfg, false);
       expect(devOrigins).toContain('http://localhost:3000');
       expect(devOrigins).toContain('http://localhost:3003');
       expect(devOrigins).toContain('http://127.0.0.1:3000');
       expect(devOrigins).toContain('http://127.0.0.1:3003');
-      expect(devOrigins).toContain('https://app.lunaria.finance');
-      expect(devOrigins).toContain('https://m.lunaria.finance');
+      expect(devOrigins).toContain('https://a.com');
+      expect(devOrigins).toContain('https://b.com');
+      expect(devOrigins).not.toContain('');
     });
   });
 });
