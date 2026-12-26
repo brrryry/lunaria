@@ -1,21 +1,39 @@
 import type { Metadata, Viewport } from 'next';
 import './globals.css';
 import { ThemeProvider } from '@/context/ThemeContext';
+import { PwaManager } from '@/components/PwaManager';
 
 export const metadata: Metadata = {
   title: 'Lunaria',
   description:
     'Personal finance platform with bank synchronization, investment tracking, and modular financial dashboards.',
+  applicationName: 'Lunaria',
+  manifest: '/manifest.webmanifest',
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: 'black-translucent',
+    title: 'Lunaria',
+  },
+  formatDetection: {
+    telephone: false,
+  },
   icons: {
-    icon: '/logo.png',
-    apple: '/logo.png',
+    icon: [
+      { url: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' },
+      { url: '/icons/icon-512.png', sizes: '512x512', type: 'image/png' },
+    ],
+    apple: [{ url: '/icons/apple-touch-icon.png', sizes: '180x180', type: 'image/png' }],
   },
 };
 
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
-  themeColor: '#090a0f',
+  viewportFit: 'cover',
+  themeColor: [
+    { media: '(prefers-color-scheme: dark)', color: '#090a0f' },
+    { media: '(prefers-color-scheme: light)', color: '#f8fafc' },
+  ],
 };
 
 const themeInitScript = `
@@ -54,6 +72,7 @@ export default function RootLayout({
               {children}
             </div>
           </div>
+          <PwaManager />
         </ThemeProvider>
       </body>
     </html>

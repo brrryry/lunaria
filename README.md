@@ -69,45 +69,36 @@ lunaria/
 
 ---
 
-## 🚀 Quick Start (Local Development)
+## 🚀 Quick Start (BYOK Self-Hosting)
 
-### 1. Prerequisites
-- **Node.js**: v20+ (v22 LTS recommended)
-- **pnpm**: v10+ (`corepack enable && corepack prepare pnpm@10.12.1 --activate`)
-- **Docker & Docker Compose**: For local PostgreSQL/TimescaleDB and Redis (or bring your own PostgreSQL connection URL)
+### Interactive One-Command Installer (Recommended)
+Run the cross-platform BYOK setup wizard — it checks prerequisites, initializes a local PostgreSQL 16 Docker server (or connects your existing PostgreSQL `DATABASE_URL`), installs libraries, auto-generates `JWT_SECRET` & `ENCRYPTION_KEY`, prompts for your Plaid API key (or lets you start in Plaid-free demo mode), pushes the schema, and optionally seeds sample data:
 
-### 2. Install Dependencies
 ```bash
-pnpm install
+# macOS / Linux / Windows (via pnpm or node)
+pnpm setup
+# or directly:
+bash ./scripts/install.sh          # macOS / Linux
+powershell ./scripts/install.ps1   # Windows
 ```
 
-### 3. Configure Environment Variables
-Copy the template environment file and populate your API keys:
-```bash
-cp .env.example .env
-```
-
-### 4. Start Local Infrastructure & Push Schema
-Start local PostgreSQL and Redis containers (if using local Docker infrastructure):
-```bash
-pnpm infra:up
-```
-Push the Drizzle schema to PostgreSQL:
-```bash
-pnpm db:push
-```
-*(Optional)* Seed demo financial data:
-```bash
-pnpm db:seed
-```
-
-### 5. Start Development Servers
-Run both the Next.js web app and NestJS backend concurrently via Turborepo:
+Then start the app:
 ```bash
 pnpm dev
 ```
-- **Web App**: [http://localhost:3000](http://localhost:3000)
-- **Backend API**: [http://localhost:3001/api](http://localhost:3001/api)
+- **Web App / PWA**: [http://localhost:3000](http://localhost:3000)
+- **Backend API & Health**: [http://localhost:3001/api/health](http://localhost:3001/api/health)
+
+### Installing as a PWA (Desktop & Mobile)
+Lunaria ships a Web App Manifest (`/manifest.webmanifest`), static-asset service worker ([sw.js](website/public/sw.js)) with Web Push support, offline fallback page (`/offline`), and an install prompt. Financial `/api/*` responses are strictly **network-only** and never stored in browser CacheStorage.
+- **Localhost:** Install directly from Chrome/Edge's address bar or the in-app **Install Lunaria** prompt.
+- **LAN / Mobile (iOS & Android):** Serve Lunaria over HTTPS (e.g., via Tailscale Serve, Caddy, or Nginx Proxy Manager) so browsers enable PWA installability and Web Push notifications.
+
+### Manual Setup (Step by Step)
+1. **Prerequisites**: Node.js v20+ (v22 LTS recommended), pnpm v10+, and PostgreSQL (local Docker or existing server).
+2. **Install & configure**: `pnpm install && cp .env.example .env`
+3. **Database**: `pnpm infra:up && pnpm db:push` (optional demo data: `pnpm db:seed`)
+4. **Run**: `pnpm dev`
 
 ---
 
