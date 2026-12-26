@@ -10,7 +10,7 @@ import {
   categories,
   userCategoryExclusions,
 } from '@lunaria/db';
-import { eq, and, or, isNull, inArray } from 'drizzle-orm';
+import { eq, and, or, isNull, inArray, sql } from 'drizzle-orm';
 import { normalizePlaidCategory } from '@lunaria/types';
 import { DATABASE_TOKEN } from '../database/database.module.js';
 import { EncryptionService } from '../common/encryption.service.js';
@@ -485,19 +485,8 @@ export class PlaidSyncService {
         .filter((a) => a.plaidItemId === plaidItemRecordId)
         .map((a) => a.id);
 
-      if (itemAccountDbIds.length > 0) {
-        for (const accId of itemAccountDbIds) {
-          await this.db
-            .delete(securityHoldings)
-            .where(
-              and(
-                eq(securityHoldings.userId, userId),
-                eq(securityHoldings.accountId, accId),
-              ),
-            );
-        }
-      }
-
+      const now = new Date();
+      const holdingRowMap = new Map<string, typeof securityHoldings.$inferInsert>();
       for (const h of holdings) {
         const accountDbId = accountMap.get(h.account_id);
         if (!accountDbId) continue;
@@ -514,35 +503,54 @@ export class PlaidSyncService {
         const institutionValue =
           Number(h.institution_value) || quantity * institutionPrice;
 
-        await this.db
-          .insert(securityHoldings)
-          .values({
-            userId,
-            accountId: accountDbId,
-            securityId: h.security_id,
-            tickerSymbol,
-            name,
-            quantity,
-            costBasis,
-            institutionPrice,
-            institutionValue,
-            currency: h.iso_currency_code || 'USD',
-            lastUpdated: new Date(),
-          })
-          .onConflictDoUpdate({
-            target: [securityHoldings.accountId, securityHoldings.securityId],
-            set: {
-              tickerSymbol,
-              name,
-              quantity,
-              costBasis,
-              institutionPrice,
-              institutionValue,
-              currency: h.iso_currency_code || 'USD',
-              lastUpdated: new Date(),
-            },
-          });
+        holdingRowMap.set(`${accountDbId}:${h.security_id}`, {
+          userId,
+          accountId: accountDbId,
+          securityId: h.security_id,
+          tickerSymbol,
+          name,
+          quantity,
+          costBasis,
+          institutionPrice,
+          institutionValue,
+          currency: h.iso_currency_code || 'USD',
+          lastUpdated: now,
+        });
       }
+      const holdingRows = Array.from(holdingRowMap.values());
+
+      await this.db.transaction(async (tx) => {
+        if (itemAccountDbIds.length > 0) {
+          await tx
+            .delete(securityHoldings)
+            .where(
+              and(
+                eq(securityHoldings.userId, userId),
+                inArray(securityHoldings.accountId, itemAccountDbIds),
+              ),
+            );
+        }
+
+        const CHUNK_SIZE = 200;
+        for (let i = 0; i < holdingRows.length; i += CHUNK_SIZE) {
+          await tx
+            .insert(securityHoldings)
+            .values(holdingRows.slice(i, i + CHUNK_SIZE))
+            .onConflictDoUpdate({
+              target: [securityHoldings.accountId, securityHoldings.securityId],
+              set: {
+                tickerSymbol: sql`excluded.ticker_symbol`,
+                name: sql`excluded.name`,
+                quantity: sql`excluded.quantity`,
+                costBasis: sql`excluded.cost_basis`,
+                institutionPrice: sql`excluded.institution_price`,
+                institutionValue: sql`excluded.institution_value`,
+                currency: sql`excluded.currency`,
+                lastUpdated: sql`excluded.last_updated`,
+              },
+            });
+        }
+      });
 
       this.logger.log(
         `Synced ${holdings.length} investment holdings across ${itemAccountDbIds.length} accounts for item ${plaidItemRecordId}`,

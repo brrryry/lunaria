@@ -11,6 +11,11 @@ const DEV_CORS_ORIGINS = [
 
 const PLACEHOLDER_AGENT_API_KEY = 'your_openclaw_agent_api_key_here';
 
+export function isDevOrTest(...args: [env?: string | undefined]): boolean {
+  const env = args.length > 0 ? args[0] : process.env.NODE_ENV;
+  return env === 'development' || env === 'test';
+}
+
 export function resolveCorsOrigins(
   configService: ConfigService,
   isProd: boolean,
@@ -31,7 +36,7 @@ export function validateProductionSecrets(
   configService: ConfigService,
   logger: Logger,
 ): void {
-  if (process.env.NODE_ENV !== 'production') return;
+  if (isDevOrTest()) return;
 
   const errors: string[] = [];
 

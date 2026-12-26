@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -17,6 +18,7 @@ import {
   RestoreRecurringDto,
 } from './plaid.dto.js';
 import { CurrentUserId, Public } from '../auth/auth.decorators.js';
+import { isDevOrTest } from '../common/startup-config.js';
 
 @Controller('plaid')
 export class PlaidController {
@@ -80,6 +82,10 @@ export class PlaidController {
     @Headers('plaid-verification') verificationHeader?: string,
     @Body() body?: any,
   ) {
+    const verificationRequired = !isDevOrTest() || process.env.PLAID_ENV === 'production';
+    if (!req.rawBody && verificationRequired) {
+      throw new BadRequestException('Missing raw webhook body');
+    }
     const rawBody = req.rawBody
       ? req.rawBody.toString('utf8')
       : JSON.stringify(body || {});
