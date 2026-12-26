@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { isTransferOrCreditCardPayment, getTransactionDisplayCategory } from '@/lib/transactions';
 import { downloadCsv } from '@/lib/exportCsv';
+import { apiFetch } from '@/lib/api';
 import { CategoryPickerModal } from '../CategoryPickerModal';
 import { TransactionsReviewWidget } from '../TransactionsReviewWidget';
 import type { Category } from '@lunaria/types';
@@ -36,9 +37,6 @@ interface TransactionsViewProps {
 }
 
 type DateFilterOption = 'all' | '7d' | '30d' | 'quarter' | 'year' | 'custom';
-
-const API_BASE =
-  process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api';
 
 export const TransactionsView: React.FC<TransactionsViewProps> = ({
   transactions = [],
@@ -82,24 +80,10 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
   const [selectedTxForCategory, setSelectedTxForCategory] = useState<any | null>(null);
   const [needsReviewOnly, setNeedsReviewOnly] = useState(false);
 
-  const getHeaders = () => {
-    const token =
-      typeof window !== 'undefined'
-        ? localStorage.getItem('lunaria_token')
-        : null;
-    return {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    };
-  };
-
   // Fetch available categories from backend
   const fetchCategories = useCallback(async () => {
     try {
-      const res = await fetch(`${API_BASE}/categories`, {
-        headers: getHeaders(),
-        credentials: 'include',
-      });
+      const res = await apiFetch('/categories');
       if (res.ok) {
         const data = await res.json();
         setCategoriesList(data || []);
@@ -238,12 +222,10 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
     if (!selectedTxForCategory) return;
 
     try {
-      const res = await fetch(
-        `${API_BASE}/transactions/${selectedTxForCategory.id}/category`,
+      const res = await apiFetch(
+        `/transactions/${selectedTxForCategory.id}/category`,
         {
           method: 'PATCH',
-          headers: getHeaders(),
-          credentials: 'include',
           body: JSON.stringify({
             category: newCategory,
             applyToAllMerchant,
@@ -265,10 +247,8 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
     color: string,
   ): Promise<Category | null> => {
     try {
-      const res = await fetch(`${API_BASE}/categories`, {
+      const res = await apiFetch('/categories', {
         method: 'POST',
-        headers: getHeaders(),
-        credentials: 'include',
         body: JSON.stringify({ name, group, color }),
       });
 

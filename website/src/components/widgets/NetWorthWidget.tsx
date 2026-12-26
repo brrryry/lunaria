@@ -10,9 +10,7 @@ import {
   ArrowDownRight,
   Calendar,
 } from 'lucide-react';
-
-const API_BASE =
-  process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api';
+import { apiFetch } from '@/lib/api';
 
 interface NetWorthWidgetProps {
   accounts?: any[];
@@ -47,24 +45,10 @@ export const NetWorthWidget: React.FC<NetWorthWidgetProps> = ({
     y: number;
   } | null>(null);
 
-  const getHeaders = () => {
-    const token =
-      typeof window !== 'undefined'
-        ? localStorage.getItem('lunaria_token')
-        : null;
-    return {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    };
-  };
-
   const fetchNetWorth = useCallback(async (tf: Timeframe) => {
     try {
       setIsLoading(true);
-      const res = await fetch(`${API_BASE}/stocks/net-worth?timeframe=${tf}`, {
-        headers: getHeaders(),
-        credentials: 'include',
-      });
+      const res = await apiFetch(`/stocks/net-worth?timeframe=${tf}`);
       if (res.ok) {
         const data = await res.json();
         setNetWorthData(data);

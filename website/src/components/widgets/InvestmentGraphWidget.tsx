@@ -2,12 +2,10 @@
 
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { TrendingUp, Loader2, Landmark } from 'lucide-react';
+import { apiFetch } from '@/lib/api';
 
 const TIMEFRAMES = ['1M', '3M', '6M', '1Y', '3Y', '5Y', 'ALL'] as const;
 type Timeframe = (typeof TIMEFRAMES)[number];
-
-const API_BASE =
-  process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api';
 
 interface BenchmarkSummary {
   name: string;
@@ -45,17 +43,6 @@ export const InvestmentGraphWidget: React.FC<InvestmentGraphWidgetProps> = ({
     y: number;
   } | null>(null);
 
-  const getHeaders = () => {
-    const token =
-      typeof window !== 'undefined'
-        ? localStorage.getItem('lunaria_token')
-        : null;
-    return {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    };
-  };
-
   // Check user's live tracked investment accounts
   const investAccounts = useMemo(() => {
     if (!accounts) return null;
@@ -87,10 +74,7 @@ export const InvestmentGraphWidget: React.FC<InvestmentGraphWidgetProps> = ({
 
     try {
       setIsLoading(true);
-      const res = await fetch(`${API_BASE}/stocks/portfolio?timeframe=${tf}`, {
-        headers: getHeaders(),
-        credentials: 'include',
-      });
+      const res = await apiFetch(`/stocks/portfolio?timeframe=${tf}`);
       if (res.ok) {
         const data = await res.json();
         setPortfolioData(data);

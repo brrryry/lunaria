@@ -29,14 +29,7 @@ import {
   RecurringTransactionsResponse,
   RecurringFrequency,
 } from '@lunaria/types';
-
-interface RecurringViewProps {
-  transactions?: any[];
-  accounts?: any[];
-}
-
-const API_BASE =
-  process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api';
+import { apiFetch } from '@/lib/api';
 
 const FREQUENCY_LABELS: Record<RecurringFrequency, string> = {
   WEEKLY: 'Weekly',
@@ -47,7 +40,7 @@ const FREQUENCY_LABELS: Record<RecurringFrequency, string> = {
   UNKNOWN: 'Irregular',
 };
 
-export const RecurringView: React.FC<RecurringViewProps> = () => {
+export const RecurringView: React.FC = () => {
   const [data, setData] = useState<RecurringTransactionsResponse | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [activeTab, setActiveTab] = useState<'outflows' | 'inflows' | 'dismissed'>('outflows');
@@ -64,24 +57,10 @@ export const RecurringView: React.FC<RecurringViewProps> = () => {
   const [manualLastDate, setManualLastDate] = useState<string>(() => new Date().toISOString().split('T')[0]);
   const [isSubmittingManual, setIsSubmittingManual] = useState<boolean>(false);
 
-  const getHeaders = () => {
-    const token =
-      typeof window !== 'undefined'
-        ? localStorage.getItem('lunaria_token')
-        : null;
-    return {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    };
-  };
-
   const fetchRecurring = useCallback(async (showLoading = true) => {
     try {
       if (showLoading) setIsLoading(true);
-      const res = await fetch(`${API_BASE}/plaid/recurring`, {
-        headers: getHeaders(),
-        credentials: 'include',
-      });
+      const res = await apiFetch('/plaid/recurring');
       if (res.ok) {
         const json: RecurringTransactionsResponse = await res.json();
         setData(json);
@@ -106,10 +85,8 @@ export const RecurringView: React.FC<RecurringViewProps> = () => {
 
     try {
       setIsSubmittingManual(true);
-      const res = await fetch(`${API_BASE}/plaid/recurring/manual`, {
+      const res = await apiFetch('/plaid/recurring/manual', {
         method: 'POST',
-        headers: getHeaders(),
-        credentials: 'include',
         body: JSON.stringify({
           flowType: manualFlowType,
           merchantName: manualName.trim(),
@@ -137,10 +114,8 @@ export const RecurringView: React.FC<RecurringViewProps> = () => {
 
   const handleDeleteManual = async (stream: RecurringStreamItem) => {
     try {
-      const res = await fetch(`${API_BASE}/plaid/recurring/manual/${encodeURIComponent(stream.id)}`, {
+      const res = await apiFetch(`/plaid/recurring/manual/${encodeURIComponent(stream.id)}`, {
         method: 'DELETE',
-        headers: getHeaders(),
-        credentials: 'include',
       });
       if (res.ok) {
         setToastMessage({ text: `Deleted "${stream.merchantName || stream.description}".`, type: 'info' });
@@ -179,10 +154,8 @@ export const RecurringView: React.FC<RecurringViewProps> = () => {
     });
 
     try {
-      await fetch(`${API_BASE}/plaid/recurring/dismiss`, {
+      await apiFetch('/plaid/recurring/dismiss', {
         method: 'POST',
-        headers: getHeaders(),
-        credentials: 'include',
         body: JSON.stringify({
           streamId: stream.id,
           merchantName: stream.merchantName || stream.description,
@@ -218,10 +191,8 @@ export const RecurringView: React.FC<RecurringViewProps> = () => {
     });
 
     try {
-      await fetch(`${API_BASE}/plaid/recurring/restore`, {
+      await apiFetch('/plaid/recurring/restore', {
         method: 'POST',
-        headers: getHeaders(),
-        credentials: 'include',
         body: JSON.stringify({
           streamId: stream.id,
         }),

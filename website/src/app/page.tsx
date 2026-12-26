@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Sidebar } from '@/components/Sidebar';
 import { Header } from '@/components/Header';
+import { API_BASE } from '@/lib/api';
 import { NetWorthWidget } from '@/components/widgets/NetWorthWidget';
 import { CashFlowWidget } from '@/components/widgets/CashFlowWidget';
 import { InvestmentGraphWidget } from '@/components/widgets/InvestmentGraphWidget';
@@ -57,9 +58,6 @@ const WIDGET_TARGET_TAB: Record<string, { tab: string; label: string }> = {
   recurring_expenses: { tab: 'recurring', label: 'Recurring' },
 };
 
-const API_BASE =
-  process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api';
-
 const VALID_TABS = [
   'dashboard',
   'transactions',
@@ -73,7 +71,6 @@ const VALID_TABS = [
 
 export default function DashboardPage() {
   const [user, setUser] = useState<User | null>(null);
-  const [authToken, setAuthToken] = useState<string | null>(null);
   const [isAuthChecking, setIsAuthChecking] = useState(true);
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
 
@@ -308,7 +305,6 @@ export default function DashboardPage() {
           fetchDashboardData();
         } else {
           setUser(null);
-          setAuthToken(null);
         }
       } catch (err) {
         console.warn('Could not verify auth session:', err);
@@ -329,19 +325,7 @@ export default function DashboardPage() {
     };
   }, [fetchDashboardData]);
 
-  const handleLoginSuccess = (_token: string, loggedInUser: User) => {
-    if (typeof window !== 'undefined') {
-      localStorage.removeItem('lunaria_token');
-    }
-    setUser(loggedInUser);
-    fetchDashboardData();
-  };
-
   const handleSignOut = async () => {
-    if (typeof window !== 'undefined') {
-      localStorage.removeItem('lunaria_token');
-      document.cookie = 'lunaria_token=; path=/; max-age=0; SameSite=Lax';
-    }
     try {
       await fetch(`${API_BASE}/auth/logout`, {
         method: 'POST',
@@ -349,7 +333,6 @@ export default function DashboardPage() {
       });
     } catch { }
     setUser(null);
-    setAuthToken(null);
     setAccounts([]);
     setTransactions([]);
   };
@@ -372,7 +355,7 @@ export default function DashboardPage() {
 
   // 2. Unauthenticated -> Show Login Screen
   if (!user) {
-    return <LoginView onSuccess={handleLoginSuccess} />;
+    return <LoginView />;
   }
 
   const userFirstName = user.fullName ? user.fullName.split(' ')[0] : 'Alex';
@@ -390,12 +373,7 @@ export default function DashboardPage() {
           />
         );
       case 'recurring':
-        return (
-          <RecurringView
-            transactions={transactions}
-            accounts={accounts}
-          />
-        );
+        return <RecurringView />;
       case 'investments':
         return (
           <InvestmentsView
@@ -686,11 +664,8 @@ export default function DashboardPage() {
       <div className="flex-1 flex flex-col min-w-0 max-w-full h-full overflow-hidden">
         <Header
           activeTab={activeTab}
-          onOpenPlaid={handleOpenNewPlaid}
           user={user}
           onSignOut={handleSignOut}
-          accounts={accounts}
-          transactions={transactions}
           onSelectTab={handleSelectTab}
           onToggleSidebar={() => setIsSidebarOpen((prev) => !prev)}
           onOpenCopilot={() => setIsCopilotOpen(true)}

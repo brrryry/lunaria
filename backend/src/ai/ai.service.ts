@@ -5,6 +5,7 @@ import { TransactionsService } from '../transactions/transactions.service.js';
 import { BudgetService } from '../budget/budget.service.js';
 import { DATABASE_TOKEN } from '../database/database.module.js';
 import { LunariaDb, accounts } from '@lunaria/db';
+import { summarizeAccounts } from '@lunaria/types';
 import { eq, and } from 'drizzle-orm';
 
 export interface ChatMessage {
@@ -246,45 +247,21 @@ export class AiService {
             .from(accounts)
             .where(and(eq(accounts.userId, userId), eq(accounts.isHidden, false)));
 
-          let totalDepository = 0;
-          let totalInvestments = 0;
-          let totalCreditDebt = 0;
-          let totalLoans = 0;
-
-          const summaryList = userAccounts.map((acc) => {
-            const bal = Number(acc.currentBalance) || 0;
-            const t = (acc.type || '').toLowerCase();
-
-            if (t === 'depository') totalDepository += bal;
-            else if (t === 'investment') totalInvestments += bal;
-            else if (t === 'credit') totalCreditDebt += Math.abs(bal);
-            else if (t === 'loan') totalLoans += Math.abs(bal);
-
-            return {
-              id: acc.id,
-              name: acc.name,
-              institution: acc.institutionName,
-              type: acc.type,
-              subtype: acc.subtype,
-              balance: bal,
-              availableBalance: acc.availableBalance,
-              creditLimit: acc.creditLimit,
-              mask: acc.mask ? `•••${acc.mask}` : undefined,
-            };
-          });
-
-          const totalAssets = totalDepository + totalInvestments;
-          const totalLiabilities = totalCreditDebt + totalLoans;
-          const netWorth = totalAssets - totalLiabilities;
+          const summary = summarizeAccounts(userAccounts);
+          const summaryList = userAccounts.map((acc) => ({
+            id: acc.id,
+            name: acc.name,
+            institution: acc.institutionName,
+            type: acc.type,
+            subtype: acc.subtype,
+            balance: Number(acc.currentBalance) || 0,
+            availableBalance: acc.availableBalance,
+            creditLimit: acc.creditLimit,
+            mask: acc.mask ? `•••${acc.mask}` : undefined,
+          }));
 
           return {
-            netWorth: Math.round(netWorth * 100) / 100,
-            totalAssets: Math.round(totalAssets * 100) / 100,
-            totalLiabilities: Math.round(totalLiabilities * 100) / 100,
-            totalCash: Math.round(totalDepository * 100) / 100,
-            totalInvestments: Math.round(totalInvestments * 100) / 100,
-            totalCreditDebt: Math.round(totalCreditDebt * 100) / 100,
-            totalLoans: Math.round(totalLoans * 100) / 100,
+            ...summary,
             accountCount: userAccounts.length,
             accounts: summaryList,
           };

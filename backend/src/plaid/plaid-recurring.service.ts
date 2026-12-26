@@ -26,7 +26,6 @@ import { PlaidClientService } from './plaid-client.service.js';
 @Injectable()
 export class PlaidRecurringService {
   private readonly logger = new Logger(PlaidRecurringService.name);
-  private recurringTableEnsured = false;
 
   constructor(
     private readonly plaidClient: PlaidClientService,
@@ -35,27 +34,7 @@ export class PlaidRecurringService {
     private readonly db: LunariaDb,
   ) {}
 
-  private async ensureRecurringExclusionsTable() {
-    if (this.recurringTableEnsured) return;
-    try {
-      await this.db.execute(sql`
-        CREATE TABLE IF NOT EXISTS user_recurring_exclusions (
-          id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-          user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-          stream_id TEXT NOT NULL,
-          merchant_name TEXT,
-          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-        );
-        CREATE INDEX IF NOT EXISTS idx_user_recurring_exclusions_user ON user_recurring_exclusions(user_id);
-      `);
-      this.recurringTableEnsured = true;
-    } catch (err) {
-      this.logger.warn(`Could not verify user_recurring_exclusions table: ${err}`);
-    }
-  }
-
   async dismissRecurringStream(userId: string, streamId: string, merchantName?: string) {
-    await this.ensureRecurringExclusionsTable();
     const existing = await this.db
       .select()
       .from(userRecurringExclusions)
@@ -79,7 +58,6 @@ export class PlaidRecurringService {
   }
 
   async restoreRecurringStream(userId: string, streamId: string) {
-    await this.ensureRecurringExclusionsTable();
     await this.db
       .delete(userRecurringExclusions)
       .where(
@@ -93,8 +71,6 @@ export class PlaidRecurringService {
   }
 
   async getRecurringTransactions(userId: string): Promise<RecurringTransactionsResponse> {
-    await this.ensureRecurringExclusionsTable();
-
     // 1. Fetch user exclusions
     const exclusions = await this.db
       .select()

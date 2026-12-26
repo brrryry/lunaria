@@ -29,16 +29,9 @@ export const SystemPrivacySettings: React.FC = () => (
             <CheckCircle2 className="w-3.5 h-3.5" /> Enforced
           </span>
         </div>
-        <div className="flex items-center justify-between p-2.5 rounded-xl bg-slate-900/60 border border-slate-800">
-          <span>Pino Financial Log Scrubbing</span>
-          <span className="text-emerald-400 font-semibold flex items-center gap-1">
-            <CheckCircle2 className="w-3.5 h-3.5" /> Redacting
-          </span>
-        </div>
       </div>
     </div>
 
-    {/* Database & Infrastructure Card */}
     <div className="glass-panel rounded-2xl p-5 space-y-4">
       <h3 className="text-sm font-bold text-white flex items-center gap-2">
         <Database className="w-4 h-4 text-indigo-400" />
@@ -47,15 +40,9 @@ export const SystemPrivacySettings: React.FC = () => (
 
       <div className="space-y-2.5 text-xs text-slate-400">
         <div className="flex items-center justify-between p-2.5 rounded-xl bg-slate-900/60 border border-slate-800">
-          <span>PostgreSQL / TimescaleDB</span>
+          <span>PostgreSQL</span>
           <span className="text-emerald-400 font-semibold flex items-center gap-1">
             <CheckCircle2 className="w-3.5 h-3.5" /> Connected
-          </span>
-        </div>
-        <div className="flex items-center justify-between p-2.5 rounded-xl bg-slate-900/60 border border-slate-800">
-          <span>Redis Cache & Queues</span>
-          <span className="text-emerald-400 font-semibold flex items-center gap-1">
-            <CheckCircle2 className="w-3.5 h-3.5" /> Active
           </span>
         </div>
       </div>

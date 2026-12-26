@@ -20,6 +20,7 @@ import {
   Layers,
   LucideIcon,
 } from 'lucide-react';
+import { apiFetch } from '@/lib/api';
 
 interface AccountsViewProps {
   accounts: any[];
@@ -27,9 +28,6 @@ interface AccountsViewProps {
   onAccountUpdated?: () => void;
   onReconnectInstitution?: (inst: { id: string; name: string }) => void;
 }
-
-const API_BASE =
-  process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api';
 
 export const AccountsView: React.FC<AccountsViewProps> = ({
   accounts = [],
@@ -60,10 +58,8 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
 
     try {
       setIsSavingLimit(true);
-      const res = await fetch(`${API_BASE}/transactions/accounts/${accId}`, {
+      const res = await apiFetch(`/transactions/accounts/${accId}`, {
         method: 'PATCH',
-        headers: getHeaders(),
-        credentials: 'include',
         body: JSON.stringify({ creditLimit: val }),
       });
       if (!res.ok) throw new Error('Failed to update credit limit');
@@ -82,10 +78,8 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
   const handleSyncAll = async () => {
     try {
       setIsSyncing(true);
-      await fetch(`${API_BASE}/plaid/sync`, {
+      await apiFetch('/plaid/sync', {
         method: 'POST',
-        headers: getHeaders(),
-        credentials: 'include',
       });
       if (onAccountUpdated) {
         onAccountUpdated();
@@ -97,25 +91,12 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
     }
   };
 
-  const getHeaders = () => {
-    const token =
-      typeof window !== 'undefined'
-        ? localStorage.getItem('lunaria_token')
-        : null;
-    return {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    };
-  };
-
   const handleToggleTrack = async (account: any) => {
     const nextHidden = !account.isHidden;
     try {
       setUpdatingId(account.id);
-      const res = await fetch(`${API_BASE}/transactions/accounts/${account.id}`, {
+      const res = await apiFetch(`/transactions/accounts/${account.id}`, {
         method: 'PATCH',
-        headers: getHeaders(),
-        credentials: 'include',
         body: JSON.stringify({ isHidden: nextHidden }),
       });
 
@@ -137,16 +118,12 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
       let res: Response;
 
       if (confirmModal.type === 'institution') {
-        res = await fetch(`${API_BASE}/plaid/items/${confirmModal.id}`, {
+        res = await apiFetch(`/plaid/items/${confirmModal.id}`, {
           method: 'DELETE',
-          headers: getHeaders(),
-          credentials: 'include',
         });
       } else {
-        res = await fetch(`${API_BASE}/transactions/accounts/${confirmModal.id}`, {
+        res = await apiFetch(`/transactions/accounts/${confirmModal.id}`, {
           method: 'DELETE',
-          headers: getHeaders(),
-          credentials: 'include',
         });
       }
 

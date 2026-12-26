@@ -18,12 +18,13 @@ import {
   ShieldAlert,
   Clock,
 } from 'lucide-react';
+import { API_BASE, apiFetch } from '@/lib/api';
 
 interface DuplicateAccount {
-  name?: string;
+  incomingName?: string;
+  matchedAccountName?: string;
+  institutionName?: string;
   mask?: string;
-  type?: string;
-  subtype?: string;
 }
 
 interface DuplicateInfo {
@@ -52,9 +53,6 @@ interface PlaidConnectModalProps {
   updateItem?: UpdateItemInfo | null;
 }
 
-const API_BASE =
-  process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api';
-
 export const PlaidConnectModal: React.FC<PlaidConnectModalProps> = ({
   isOpen,
   onClose,
@@ -78,17 +76,6 @@ export const PlaidConnectModal: React.FC<PlaidConnectModalProps> = ({
     }
   }, [propUserId]);
 
-  const getHeaders = () => {
-    const token =
-      typeof window !== 'undefined'
-        ? localStorage.getItem('lunaria_token')
-        : null;
-    return {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    };
-  };
-
   // Fetch real link token from backend
   const fetchLinkToken = useCallback(async () => {
     try {
@@ -96,13 +83,11 @@ export const PlaidConnectModal: React.FC<PlaidConnectModalProps> = ({
       setErrorMsg(null);
       const effectiveUserId = propUserId || userId || undefined;
       const url = updateItem
-        ? `${API_BASE}/plaid/create-update-link-token/${encodeURIComponent(updateItem.id)}`
-        : `${API_BASE}/plaid/create-link-token`;
+        ? `/plaid/create-update-link-token/${encodeURIComponent(updateItem.id)}`
+        : '/plaid/create-link-token';
 
-      const res = await fetch(url, {
+      const res = await apiFetch(url, {
         method: 'POST',
-        headers: getHeaders(),
-        credentials: 'include',
         body: JSON.stringify({ userId: effectiveUserId }),
       });
 
@@ -152,12 +137,10 @@ export const PlaidConnectModal: React.FC<PlaidConnectModalProps> = ({
         try {
           setIsExchanging(true);
           setErrorMsg(null);
-          const res = await fetch(
-            `${API_BASE}/plaid/update-mode-success/${encodeURIComponent(updateItem.id)}`,
+          const res = await apiFetch(
+            `/plaid/update-mode-success/${encodeURIComponent(updateItem.id)}`,
             {
               method: 'POST',
-              headers: getHeaders(),
-              credentials: 'include',
               body: JSON.stringify({
                 userId: propUserId || userId || undefined,
               }),
@@ -193,10 +176,8 @@ export const PlaidConnectModal: React.FC<PlaidConnectModalProps> = ({
         setErrorMsg(null);
         setDuplicateInfo(null);
 
-        const res = await fetch(`${API_BASE}/plaid/exchange-public-token`, {
+        const res = await apiFetch('/plaid/exchange-public-token', {
           method: 'POST',
-          headers: getHeaders(),
-          credentials: 'include',
           body: JSON.stringify({
             userId: propUserId || userId || undefined,
             publicToken,
@@ -274,7 +255,7 @@ export const PlaidConnectModal: React.FC<PlaidConnectModalProps> = ({
         setIsExchanging(false);
       }
     },
-    [userId, propUserId, onConnected, onClose],
+    [userId, propUserId, updateItem, onConnected, onClose],
   );
 
   const { open, ready } = usePlaidLink({
@@ -390,7 +371,7 @@ export const PlaidConnectModal: React.FC<PlaidConnectModalProps> = ({
                           className="flex items-center justify-between text-xs px-2.5 py-1.5 rounded-lg bg-amber-50/60 dark:bg-black/30 border border-amber-500/20 text-slate-700 dark:text-slate-200"
                         >
                           <span className="font-medium truncate mr-2">
-                            {acc.name || 'Bank Account'}
+                            {acc.matchedAccountName || acc.incomingName || 'Bank Account'}
                           </span>
                           <div className="flex items-center gap-2 shrink-0">
                             {acc.mask && (
@@ -398,9 +379,9 @@ export const PlaidConnectModal: React.FC<PlaidConnectModalProps> = ({
                                 •••• {acc.mask}
                               </span>
                             )}
-                            {(acc.subtype || acc.type) && (
+                            {acc.institutionName && (
                               <span className="text-[10px] uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                                {acc.subtype || acc.type}
+                                {acc.institutionName}
                               </span>
                             )}
                           </div>

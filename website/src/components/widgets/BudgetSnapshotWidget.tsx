@@ -3,9 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { Target, AlertCircle, CheckCircle2, Loader2 } from 'lucide-react';
 import type { MonthlyBudgetSummary } from '@lunaria/types';
-
-const API_BASE =
-  process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api';
+import { apiFetch } from '@/lib/api';
 
 export const BudgetSnapshotWidget: React.FC = () => {
   const [budget, setBudget] = useState<MonthlyBudgetSummary | null>(null);
@@ -16,9 +14,7 @@ export const BudgetSnapshotWidget: React.FC = () => {
     const currentMonth = new Date().toISOString().substring(0, 7);
     const load = async () => {
       try {
-        const res = await fetch(`${API_BASE}/budget?month=${currentMonth}`, {
-          credentials: 'include',
-        });
+        const res = await apiFetch(`/budget?month=${currentMonth}`);
         if (res.ok && active) {
           setBudget(await res.json());
         }

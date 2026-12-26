@@ -1,67 +1,9 @@
-import { normalizePlaidCategory } from '@lunaria/types';
+import {
+  normalizePlaidCategory,
+  isTransferOrCreditCardPayment,
+} from '@lunaria/types';
 
-/**
- * Utility functions for identifying transfers and credit card payments.
- * In double-entry and personal accounting, credit card payments are transfers between accounts
- * (outflow from checking, inflow to credit card) rather than genuine external income or expenses.
- */
-
-export function isTransferOrCreditCardPayment(tx: {
-  category?: string | null;
-  subCategory?: string | null;
-  name?: string | null;
-  merchantName?: string | null;
-}): boolean {
-  if (!tx) return false;
-
-  const cat = (tx.category || '').toLowerCase();
-  const sub = (tx.subCategory || '').toLowerCase();
-  const name = (tx.name || '').toLowerCase();
-  const merchant = (tx.merchantName || '').toLowerCase();
-
-  // 1. Category heuristics
-  if (
-    cat === 'transfer' ||
-    cat === 'payment' ||
-    cat.includes('transfer') ||
-    cat.includes('credit card') ||
-    cat.includes('loan payment') ||
-    sub.includes('transfer') ||
-    sub.includes('credit card')
-  ) {
-    return true;
-  }
-
-  // 2. Transaction name & merchant name heuristics
-  const transferKeywords = [
-    'credit card payment',
-    'payment thank you',
-    'autopay',
-    'online payment',
-    'epayment',
-    'card payment',
-    'citi card online payment',
-    'chase credit crd',
-    'amex epayment',
-    'discover e-payment',
-    'capital one payment',
-    'bank transfer',
-    'account transfer',
-    'funds transfer',
-    'internal transfer',
-    'wire transfer',
-    'ach transfer',
-    'bill pay',
-  ];
-
-  for (const kw of transferKeywords) {
-    if (name.includes(kw) || merchant.includes(kw)) {
-      return true;
-    }
-  }
-
-  return false;
-}
+export { isTransferOrCreditCardPayment };
 
 /**
  * Normalizes income / inflow transactions into clean, human-friendly categories.

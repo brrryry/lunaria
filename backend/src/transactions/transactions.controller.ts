@@ -64,20 +64,6 @@ export class TransactionsController {
     return this.transactionsService.deleteAccount(id, userId);
   }
 
-  @Get('spending-summary')
-  async getSpendingSummary(
-    @CurrentUserId() userId: string,
-    @Query('excludeTransfers') excludeTransfers?: string,
-  ) {
-    const shouldExclude = excludeTransfers !== 'false';
-    return this.transactionsService.getSpendingSummary(userId, shouldExclude);
-  }
-
-  @Get('rules')
-  async getCategoryRules(@CurrentUserId() userId: string) {
-    return this.transactionsService.getCategoryRules(userId);
-  }
-
   @Patch(':id/category')
   async updateCategory(
     @CurrentUserId() userId: string,

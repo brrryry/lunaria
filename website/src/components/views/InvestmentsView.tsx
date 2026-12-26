@@ -16,13 +16,12 @@ import {
   Clock,
 } from 'lucide-react';
 import { InvestmentGraphWidget } from '../widgets/InvestmentGraphWidget';
+import { apiFetch } from '@/lib/api';
 
 interface InvestmentsViewProps {
   accounts?: any[];
   onOpenPlaid?: () => void;
 }
-
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api';
 
 export const InvestmentsView: React.FC<InvestmentsViewProps> = ({
   accounts = [],
@@ -54,25 +53,9 @@ export const InvestmentsView: React.FC<InvestmentsViewProps> = ({
     async function fetchHoldings() {
       try {
         setIsLoadingHoldings(true);
-        const token =
-          typeof window !== 'undefined'
-            ? localStorage.getItem('lunaria_token')
-            : null;
         const [hRes, aRes] = await Promise.all([
-          fetch(`${API_BASE}/stocks/holdings`, {
-            credentials: 'include',
-            headers: {
-              'Content-Type': 'application/json',
-              ...(token ? { Authorization: `Bearer ${token}` } : {}),
-            },
-          }),
-          fetch(`${API_BASE}/stocks/activity?limit=30`, {
-            credentials: 'include',
-            headers: {
-              'Content-Type': 'application/json',
-              ...(token ? { Authorization: `Bearer ${token}` } : {}),
-            },
-          }),
+          apiFetch('/stocks/holdings'),
+          apiFetch('/stocks/activity?limit=30'),
         ]);
 
         if (hRes.ok) {
