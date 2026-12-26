@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { API_BASE } from '@/lib/api';
 import { Loader2, ShieldAlert, ArrowLeft, RotateCcw, Lock } from 'lucide-react';
 import Link from 'next/link';
 import { syncEmailConsentPreference } from '@/lib/auth-consent';
@@ -28,8 +29,7 @@ function CallbackContent() {
     localStorage.removeItem('lunaria_token');
 
     // Verify the HttpOnly session cookie set by backend
-    const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api';
-    fetch(`${apiUrl}/auth/me`, {
+    fetch(`${API_BASE}/auth/me`, {
       credentials: 'include',
     })
       .then(async (res) => {
@@ -37,7 +37,7 @@ function CallbackContent() {
           throw new Error('Authentication session could not be verified.');
         }
 
-        await syncEmailConsentPreference(apiUrl);
+        await syncEmailConsentPreference(API_BASE);
 
         // Transition to main dashboard
         router.replace('/');

@@ -3,9 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { Repeat, Loader2, CalendarClock } from 'lucide-react';
 import type { RecurringTransactionsResponse } from '@lunaria/types';
-
-const API_BASE =
-  process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api';
+import { apiFetch } from '@/lib/api';
 
 export const UpcomingBillsWidget: React.FC = () => {
   const [data, setData] = useState<RecurringTransactionsResponse | null>(null);
@@ -15,9 +13,7 @@ export const UpcomingBillsWidget: React.FC = () => {
     let active = true;
     const load = async () => {
       try {
-        const res = await fetch(`${API_BASE}/plaid/recurring`, {
-          credentials: 'include',
-        });
+        const res = await apiFetch('/plaid/recurring');
         if (res.ok && active) {
           setData(await res.json());
         }

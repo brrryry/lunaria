@@ -18,9 +18,7 @@ import {
   ShieldCheck,
   RefreshCw,
 } from 'lucide-react';
-
-const API_BASE =
-  process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api';
+import { API_BASE } from '@/lib/api';
 
 interface Message {
   id: string;
@@ -186,16 +184,10 @@ export const AiCopilotDrawer: React.FC<AiCopilotDrawerProps> = ({
         text: m.text,
       }));
 
-      const token =
-        typeof window !== 'undefined'
-          ? localStorage.getItem('lunaria_token')
-          : null;
-
       const res = await fetch(`${API_BASE}/ai/chat`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
         credentials: 'include',
         signal: controller.signal,

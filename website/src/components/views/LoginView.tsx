@@ -1,24 +1,16 @@
 'use client';
 
 import React, { useState } from 'react';
-import { User } from '@lunaria/types';
+import { API_BASE } from '@/lib/api';
 
-interface LoginViewProps {
-  onSuccess?: (token: string, user: User) => void;
-}
-
-export const LoginView: React.FC<LoginViewProps> = () => {
-  const [error] = useState<string | null>(null);
+export const LoginView: React.FC = () => {
   const [emailConsent, setEmailConsent] = useState<boolean>(true);
 
-  const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api';
-
   const handleGoogleLogin = () => {
-    // Store user's explicit email consent choice in localStorage
     if (typeof window !== 'undefined') {
       localStorage.setItem('lunaria_email_consent', emailConsent ? 'true' : 'false');
     }
-    const base = apiUrl.replace(/\/+$/, '');
+    const base = API_BASE.replace(/\/+$/, '');
     window.location.href = `${base}/auth/google`;
   };
 
@@ -51,12 +43,6 @@ export const LoginView: React.FC<LoginViewProps> = () => {
         {/* Login Card */}
         <div className="bg-white/90 dark:bg-[#0e121b]/90 border border-slate-200 dark:border-slate-800/80 rounded-2xl p-6 md:p-8 backdrop-blur-xl shadow-xl shadow-slate-200/50 dark:shadow-2xl dark:shadow-black/60 relative">
           <div className="space-y-4">
-            {error && (
-              <div className="p-3.5 bg-rose-500/10 border border-rose-500/20 rounded-xl text-xs text-rose-600 dark:text-rose-400 text-center">
-                {error}
-              </div>
-            )}
-
             {/* Google OAuth Button */}
             <button
               onClick={handleGoogleLogin}

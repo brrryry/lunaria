@@ -1,6 +1,3 @@
-export const API_BASE =
-  process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api';
-
 export const PRESET_COLORS = [
   '#6366f1', // Indigo
   '#38bdf8', // Sky
@@ -50,26 +47,6 @@ export interface NotificationPreferences {
   expenseAlertPush: boolean;
   expenseMinAmount: string | number;
 
-  txNeedReview: boolean;
-  txNeedReviewEmail: boolean;
-  txNeedReviewPush: boolean;
-
-  receiptImportError: boolean;
-  receiptImportErrorEmail: boolean;
-  receiptImportErrorPush: boolean;
-
-  receiptImported: boolean;
-  receiptImportedEmail: boolean;
-  receiptImportedPush: boolean;
-
-  receiptMatched: boolean;
-  receiptMatchedEmail: boolean;
-  receiptMatchedPush: boolean;
-
-  dailyTopMovers: boolean;
-  dailyTopMoversEmail: boolean;
-  dailyTopMoversPush: boolean;
-
   budgetExceeded: boolean;
   budgetExceededEmail: boolean;
   budgetExceededPush: boolean;
@@ -97,38 +74,7 @@ export const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferences = {
   expenseAlertPush: true,
   expenseMinAmount: '500.00',
 
-  txNeedReview: true,
-  txNeedReviewEmail: true,
-  txNeedReviewPush: true,
-
-  receiptImportError: true,
-  receiptImportErrorEmail: true,
-  receiptImportErrorPush: true,
-
-  receiptImported: true,
-  receiptImportedEmail: true,
-  receiptImportedPush: true,
-
-  receiptMatched: true,
-  receiptMatchedEmail: true,
-  receiptMatchedPush: true,
-
-  dailyTopMovers: true,
-  dailyTopMoversEmail: true,
-  dailyTopMoversPush: true,
-
   budgetExceeded: true,
   budgetExceededEmail: true,
   budgetExceededPush: true,
 };
-
-export function getAuthHeaders(): Record<string, string> {
-  const token =
-    typeof window !== 'undefined'
-      ? localStorage.getItem('lunaria_token')
-      : null;
-  return {
-    'Content-Type': 'application/json',
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
-  };
-}

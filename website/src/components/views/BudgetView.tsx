@@ -9,15 +9,14 @@ import {
   NewCategoryTargetInput,
   SectionOrder,
 } from './budget/types';
+import { apiFetch } from '@/lib/api';
 import {
-  API_BASE,
   applyOptimisticBudgetChange,
   computeExpenseCounts,
   exportBudgetCsv,
   filterAndSortExpenses,
   filterIncomeCategories,
   formatMonthLabel,
-  getBudgetAuthHeaders,
   getMonthPacingPercent,
   stepMonth,
 } from './budget/utils';
@@ -27,7 +26,6 @@ import { IncomeStreamsSection } from './budget/IncomeStreamsSection';
 import { ExpenseEnvelopesSection } from './budget/ExpenseEnvelopesSection';
 
 export interface BudgetViewProps {
-  transactions?: any[];
   onSelectCategory?: (category: string, month: string) => void;
 }
 
@@ -85,10 +83,7 @@ export const BudgetView: React.FC<BudgetViewProps> = ({ onSelectCategory }) => {
 
   const fetchCategoriesMeta = useCallback(async () => {
     try {
-      const res = await fetch(`${API_BASE}/categories`, {
-        headers: getBudgetAuthHeaders(),
-        credentials: 'include',
-      });
+      const res = await apiFetch('/categories');
       if (res.ok) {
         const data = await res.json();
         if (Array.isArray(data)) {
@@ -103,10 +98,7 @@ export const BudgetView: React.FC<BudgetViewProps> = ({ onSelectCategory }) => {
   const fetchMonthlyBudget = useCallback(async (month: string) => {
     try {
       setIsLoading(true);
-      const res = await fetch(`${API_BASE}/budget?month=${month}`, {
-        headers: getBudgetAuthHeaders(),
-        credentials: 'include',
-      });
+      const res = await apiFetch(`/budget?month=${month}`);
       if (res.ok) {
         const data: MonthlyBudgetSummary = await res.json();
         setBudgetData(data);
@@ -148,10 +140,8 @@ export const BudgetView: React.FC<BudgetViewProps> = ({ onSelectCategory }) => {
     try {
       setIsSaving(true);
       setSaveStatus('Saving...');
-      const res = await fetch(`${API_BASE}/budget`, {
+      const res = await apiFetch('/budget', {
         method: 'PUT',
-        headers: getBudgetAuthHeaders(),
-        credentials: 'include',
         body: JSON.stringify({
           month: selectedMonth,
           entries: entriesToSave,
@@ -192,10 +182,8 @@ export const BudgetView: React.FC<BudgetViewProps> = ({ onSelectCategory }) => {
   const handleCopyPrevious = async () => {
     try {
       setIsCopying(true);
-      const res = await fetch(`${API_BASE}/budget/copy-previous`, {
+      const res = await apiFetch('/budget/copy-previous', {
         method: 'POST',
-        headers: getBudgetAuthHeaders(),
-        credentials: 'include',
         body: JSON.stringify({ month: selectedMonth }),
       });
       if (res.ok) {
@@ -218,10 +206,8 @@ export const BudgetView: React.FC<BudgetViewProps> = ({ onSelectCategory }) => {
     );
     if (!exists) {
       try {
-        await fetch(`${API_BASE}/categories`, {
+        await apiFetch('/categories', {
           method: 'POST',
-          headers: getBudgetAuthHeaders(),
-          credentials: 'include',
           body: JSON.stringify({
             name,
             group: type === 'income' ? 'Income' : 'Custom Categories',

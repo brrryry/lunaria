@@ -1,9 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-
-const API_BASE =
-  process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api';
+import { apiFetch } from '@/lib/api';
 
 function urlBase64ToUint8Array(base64String: string) {
   const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
@@ -26,17 +24,6 @@ export function useWebPush() {
   const [isSubscribed, setIsSubscribed] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-
-  const getHeaders = useCallback(() => {
-    const token =
-      typeof window !== 'undefined'
-        ? localStorage.getItem('lunaria_token')
-        : null;
-    return {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    };
-  }, []);
 
   // Check support and current subscription status on mount
   useEffect(() => {
@@ -86,10 +73,7 @@ export function useWebPush() {
       }
 
       // 2. Fetch VAPID public key
-      const keyRes = await fetch(`${API_BASE}/notifications/push/vapid-public-key`, {
-        headers: getHeaders(),
-        credentials: 'include',
-      });
+      const keyRes = await apiFetch('/notifications/push/vapid-public-key');
       const keyData = await keyRes.json();
       const vapidPublicKey = keyData?.publicKey;
 
@@ -109,10 +93,8 @@ export function useWebPush() {
       const subJson = subscription.toJSON();
 
       // 4. Send subscription to Lunaria backend
-      const res = await fetch(`${API_BASE}/notifications/push/subscribe`, {
+      const res = await apiFetch('/notifications/push/subscribe', {
         method: 'POST',
-        headers: getHeaders(),
-        credentials: 'include',
         body: JSON.stringify({
           platform: 'web',
           token: subscription.endpoint,
@@ -135,7 +117,7 @@ export function useWebPush() {
     } finally {
       setLoading(false);
     }
-  }, [isSupported, getHeaders]);
+  }, [isSupported]);
 
   const unsubscribeFromPush = useCallback(async () => {
     setLoading(true);
@@ -149,10 +131,8 @@ export function useWebPush() {
         await subscription.unsubscribe();
 
         // Notify backend
-        await fetch(`${API_BASE}/notifications/push/unsubscribe`, {
+        await apiFetch('/notifications/push/unsubscribe', {
           method: 'POST',
-          headers: getHeaders(),
-          credentials: 'include',
           body: JSON.stringify({ token: subscription.endpoint }),
         });
       }
@@ -166,7 +146,7 @@ export function useWebPush() {
     } finally {
       setLoading(false);
     }
-  }, [getHeaders]);
+  }, []);
 
   return {
     isSupported,

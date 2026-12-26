@@ -1,10 +1,9 @@
 'use client';
 
-import React, { useState, useRef, useEffect, useMemo } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   Bell,
   LogOut,
-  User as UserIcon,
   ShieldCheck,
   CheckCheck,
   Landmark,
@@ -12,7 +11,6 @@ import {
   AlertCircle,
   ArrowDownRight,
   Sparkles,
-  ExternalLink,
   X,
   Trash2,
   Settings,
@@ -22,17 +20,21 @@ import {
 } from 'lucide-react';
 import { User } from '@lunaria/types';
 import { useTheme } from '@/context/ThemeContext';
+import { apiFetch } from '@/lib/api';
 
-const API_BASE =
-  process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api';
+interface HeaderNotification {
+  id: string;
+  title: string;
+  message: string;
+  createdAt: string;
+  type: string;
+  isRead: boolean;
+}
 
 interface HeaderProps {
   activeTab?: string;
-  onOpenPlaid?: () => void;
   user: User | null;
   onSignOut?: () => void;
-  accounts?: any[];
-  transactions?: any[];
   onSelectTab?: (tab: string) => void;
   onToggleSidebar?: () => void;
   onOpenCopilot?: () => void;
@@ -40,63 +42,22 @@ interface HeaderProps {
 
 export const Header: React.FC<HeaderProps> = ({
   activeTab = 'dashboard',
-  onOpenPlaid,
   user,
   onSignOut,
-  accounts = [],
-  transactions = [],
   onSelectTab,
   onToggleSidebar,
   onOpenCopilot,
 }) => {
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
-  const [dbNotifications, setDbNotifications] = useState<any[]>([]);
+  const [dbNotifications, setDbNotifications] = useState<HeaderNotification[]>([]);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const notificationsRef = useRef<HTMLDivElement>(null);
   const { resolvedTheme, toggleTheme } = useTheme();
 
-  const getHeaders = () => {
-    const token =
-      typeof window !== 'undefined'
-        ? localStorage.getItem('lunaria_token')
-        : null;
-    return {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    };
-  };
-
-  const [readIds, setReadIds] = useState<string[]>(() => {
-    if (typeof window !== 'undefined') {
-      try {
-        const saved = localStorage.getItem('lunaria_read_notifications');
-        return saved ? JSON.parse(saved) : [];
-      } catch {
-        return [];
-      }
-    }
-    return [];
-  });
-
-  const [dismissedIds, setDismissedIds] = useState<string[]>(() => {
-    if (typeof window !== 'undefined') {
-      try {
-        const saved = localStorage.getItem('lunaria_dismissed_notifications');
-        return saved ? JSON.parse(saved) : [];
-      } catch {
-        return [];
-      }
-    }
-    return [];
-  });
-
   const fetchDbNotifications = async () => {
     try {
-      const res = await fetch(`${API_BASE}/notifications`, {
-        headers: getHeaders(),
-        credentials: 'include',
-      });
+      const res = await apiFetch('/notifications');
       if (res.ok) {
         const data = await res.json();
         setDbNotifications(data.items || []);
@@ -110,206 +71,57 @@ export const Header: React.FC<HeaderProps> = ({
     fetchDbNotifications();
   }, [notificationsOpen]);
 
-  // Dynamic notifications generated from live user accounts and transactions
-  const notifications = useMemo(() => {
-    const items: Array<{
-      id: string;
-      title: string;
-      message: string;
-      time: string;
-      type: 'sync' | 'expense' | 'income' | 'summary' | 'info' | string;
-      tab?: string;
-      action?: () => void;
-      isDb?: boolean;
-    }> = [];
+  const notifications = dbNotifications.map((dbItem) => ({
+    id: dbItem.id,
+    title: dbItem.title,
+    message: dbItem.message,
+    time: new Date(dbItem.createdAt).toLocaleDateString('en-US', {
+      month: 'short',
+      day: 'numeric',
+    }),
+    type: dbItem.type,
+    isRead: Boolean(dbItem.isRead),
+  }));
 
-    // Include backend stored notifications
-    for (const dbItem of dbNotifications) {
-      items.push({
-        id: dbItem.id,
-        title: dbItem.title,
-        message: dbItem.message,
-        time: new Date(dbItem.createdAt).toLocaleDateString('en-US', {
-          month: 'short',
-          day: 'numeric',
-        }),
-        type: dbItem.type,
-        isDb: true,
-      });
-    }
-
-    // 1. Account sync status
-    if (accounts.length > 0) {
-      const activeCount = accounts.filter((a) => !a.isHidden).length;
-      items.push({
-        id: 'acc-sync-live',
-        title: 'Bank Accounts Synced',
-        message: `${activeCount} accounts active and synced with live Plaid balance feeds.`,
-        time: 'Today',
-        type: 'sync',
-        tab: 'accounts',
-      });
-    } else {
-      items.push({
-        id: 'welcome-connect',
-        title: 'Connect Your Bank',
-        message: 'Link your accounts with Plaid to unlock live net worth and automated tracking.',
-        time: 'Action Required',
-        type: 'info',
-        action: onOpenPlaid,
-      });
-    }
-
-    // 2. Income notification (recent negative amount in Plaid)
-    const incomeTx = transactions.find((t) => Number(t.amount) < 0);
-    if (incomeTx) {
-      items.push({
-        id: `income-${incomeTx.id}`,
-        title: 'Income Received',
-        message: `+$${Math.abs(Number(incomeTx.amount)).toFixed(2)} from ${
-          incomeTx.merchantName || incomeTx.name
-        }`,
-        time: incomeTx.date || 'Recent',
-        type: 'income',
-        tab: 'transactions',
-      });
-    }
-
-    // 3. Significant/large expense notification
-    const largeExpense = transactions
-      .filter((t) => Number(t.amount) > 100)
-      .sort((a, b) => Number(b.amount) - Number(a.amount))[0];
-    if (largeExpense) {
-      items.push({
-        id: `expense-${largeExpense.id}`,
-        title: 'Large Expense Tracked',
-        message: `$${Number(largeExpense.amount).toFixed(2)} at ${
-          largeExpense.merchantName || largeExpense.name
-        }`,
-        time: largeExpense.date || 'Recent',
-        type: 'expense',
-        tab: 'transactions',
-      });
-    }
-
-    // 4. Net worth & portfolio trajectory
-    if (accounts.length > 0) {
-      items.push({
-        id: 'nw-recalculated',
-        title: 'Financial Summary Ready',
-        message: 'Historical net worth curves and portfolio snapshots are up to date.',
-        time: 'Today',
-        type: 'summary',
-        tab: 'dashboard',
-      });
-    }
-
-    return items;
-  }, [dbNotifications, accounts, transactions, onOpenPlaid]);
-
-  // Filter out any dismissed notifications
-  const activeNotifications = useMemo(() => {
-    return notifications.filter((n) => !dismissedIds.includes(n.id));
-  }, [notifications, dismissedIds]);
-
-  const unreadCount = activeNotifications.filter((n) => !readIds.includes(n.id)).length;
+  const unreadCount = notifications.filter((n) => !n.isRead).length;
 
   const markAsRead = async (id: string) => {
-    setReadIds((prev) => {
-      if (prev.includes(id)) return prev;
-      const next = [...prev, id];
-      if (typeof window !== 'undefined') {
-        localStorage.setItem('lunaria_read_notifications', JSON.stringify(next));
-      }
-      return next;
-    });
-
+    setDbNotifications((prev) =>
+      prev.map((n) => (n.id === id ? { ...n, isRead: true } : n)),
+    );
     try {
-      await fetch(`${API_BASE}/notifications/${id}/read`, {
-        method: 'PATCH',
-        headers: getHeaders(),
-        credentials: 'include',
-      });
-    } catch {
-      // ignore
-    }
+      await apiFetch(`/notifications/${id}/read`, { method: 'PATCH' });
+    } catch {}
   };
 
   const markAllAsRead = async () => {
-    const allIds = activeNotifications.map((n) => n.id);
-    setReadIds((prev) => {
-      const combined = Array.from(new Set([...prev, ...allIds]));
-      if (typeof window !== 'undefined') {
-        localStorage.setItem('lunaria_read_notifications', JSON.stringify(combined));
-      }
-      return combined;
-    });
-
+    setDbNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
     try {
-      await fetch(`${API_BASE}/notifications/mark-all-read`, {
-        method: 'POST',
-        headers: getHeaders(),
-        credentials: 'include',
-      });
-    } catch {
-      // ignore
-    }
+      await apiFetch('/notifications/mark-all-read', { method: 'POST' });
+    } catch {}
   };
 
   const dismissNotification = async (id: string, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
-
-    setDismissedIds((prev) => {
-      if (prev.includes(id)) return prev;
-      const next = [...prev, id];
-      if (typeof window !== 'undefined') {
-        localStorage.setItem('lunaria_dismissed_notifications', JSON.stringify(next));
-      }
-      return next;
-    });
-
+    setDbNotifications((prev) => prev.filter((n) => n.id !== id));
     try {
-      await fetch(`${API_BASE}/notifications/${id}`, {
-        method: 'DELETE',
-        headers: getHeaders(),
-        credentials: 'include',
-      });
-    } catch {
-      // ignore
-    }
+      await apiFetch(`/notifications/${id}`, { method: 'DELETE' });
+    } catch {}
   };
 
   const clearAllNotifications = async (e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
-
-    const allIds = notifications.map((n) => n.id);
-    setDismissedIds((prev) => {
-      const combined = Array.from(new Set([...prev, ...allIds]));
-      if (typeof window !== 'undefined') {
-        localStorage.setItem('lunaria_dismissed_notifications', JSON.stringify(combined));
-      }
-      return combined;
-    });
-
+    setDbNotifications([]);
     try {
-      await fetch(`${API_BASE}/notifications`, {
-        method: 'DELETE',
-        headers: getHeaders(),
-        credentials: 'include',
-      });
-    } catch {
-      // ignore
-    }
+      await apiFetch('/notifications', { method: 'DELETE' });
+    } catch {}
   };
 
   const handleNotificationClick = (item: (typeof notifications)[0]) => {
-    markAsRead(item.id);
-    setNotificationsOpen(false);
-    if (item.action) {
-      item.action();
-    } else if (item.tab && onSelectTab) {
-      onSelectTab(item.tab);
+    if (!item.isRead) {
+      markAsRead(item.id);
     }
+    setNotificationsOpen(false);
   };
 
   // Close dropdowns on outside click
@@ -488,7 +300,7 @@ export const Header: React.FC<HeaderProps> = ({
 
               {/* List */}
               <div className="max-h-80 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800/40">
-                {activeNotifications.length === 0 ? (
+                {notifications.length === 0 ? (
                   <div className="py-8 px-4 text-center">
                     <div className="w-10 h-10 rounded-full bg-slate-100 dark:bg-slate-800/50 text-slate-400 dark:text-slate-500 flex items-center justify-center mx-auto mb-2">
                       <Bell className="w-5 h-5 opacity-40" />
@@ -497,8 +309,8 @@ export const Header: React.FC<HeaderProps> = ({
                     <p className="text-[11px] text-slate-500 mt-0.5">You're all caught up!</p>
                   </div>
                 ) : (
-                  activeNotifications.map((item) => {
-                    const isUnread = !readIds.includes(item.id);
+                  notifications.map((item) => {
+                    const isUnread = !item.isRead;
                     return (
                       <div
                         key={item.id}
@@ -555,9 +367,9 @@ export const Header: React.FC<HeaderProps> = ({
               {/* Footer */}
               <div className="px-4 py-2.5 border-t border-slate-100 dark:border-slate-800/60 bg-slate-50/80 dark:bg-slate-950/30 flex items-center justify-between">
                 <span className="text-[10px] text-slate-500">
-                  {activeNotifications.length} alert{activeNotifications.length === 1 ? '' : 's'}
+                  {notifications.length} alert{notifications.length === 1 ? '' : 's'}
                 </span>
-                {activeNotifications.length > 0 && (
+                {notifications.length > 0 && (
                   <button
                     type="button"
                     onClick={clearAllNotifications}

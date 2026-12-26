@@ -15,7 +15,8 @@ import {
 } from 'lucide-react';
 import type { Category, CategoryRule } from '@lunaria/types';
 import { getTransactionDisplayCategory } from '@/lib/transactions';
-import { API_BASE, PRESET_COLORS, getAuthHeaders } from './types';
+import { PRESET_COLORS } from './types';
+import { apiFetch } from '@/lib/api';
 import { CategoryFormModal, DeleteCategoryModal } from './CategoryModals';
 
 interface CategoriesRulesSettingsProps {
@@ -51,9 +52,9 @@ export const CategoriesRulesSettings: React.FC<CategoriesRulesSettingsProps> = (
     try {
       setIsLoadingCategories(true);
       const [catsRes, excludedRes, rulesRes] = await Promise.all([
-        fetch(`${API_BASE}/categories`, { headers: getAuthHeaders(), credentials: 'include' }),
-        fetch(`${API_BASE}/categories/excluded`, { headers: getAuthHeaders(), credentials: 'include' }),
-        fetch(`${API_BASE}/categories/rules/all`, { headers: getAuthHeaders(), credentials: 'include' }),
+        apiFetch('/categories'),
+        apiFetch('/categories/excluded'),
+        apiFetch('/categories/rules/all'),
       ]);
 
       if (catsRes.ok) {
@@ -84,13 +85,9 @@ export const CategoriesRulesSettings: React.FC<CategoriesRulesSettingsProps> = (
     if (!deletingCategory) return;
     try {
       setIsSubmittingCat(true);
-      const res = await fetch(
-        `${API_BASE}/categories/${deletingCategory.id}?reassignTo=${encodeURIComponent(reassignTarget)}`,
-        {
-          method: 'DELETE',
-          headers: getAuthHeaders(),
-          credentials: 'include',
-        },
+      const res = await apiFetch(
+        `/categories/${deletingCategory.id}?reassignTo=${encodeURIComponent(reassignTarget)}`,
+        { method: 'DELETE' },
       );
       if (res.ok) {
         setCatActionSuccess(
@@ -109,10 +106,8 @@ export const CategoriesRulesSettings: React.FC<CategoriesRulesSettingsProps> = (
   const handleRestoreSingleCategory = async (catId: string, catName: string) => {
     try {
       setIsSubmittingCat(true);
-      const res = await fetch(`${API_BASE}/categories/${catId}/restore`, {
+      const res = await apiFetch(`/categories/${catId}/restore`, {
         method: 'POST',
-        headers: getAuthHeaders(),
-        credentials: 'include',
       });
       if (res.ok) {
         setCatActionSuccess(`Restored default category "${catName}".`);
@@ -128,10 +123,8 @@ export const CategoriesRulesSettings: React.FC<CategoriesRulesSettingsProps> = (
   const handleRestoreAllDefaults = async () => {
     try {
       setIsSubmittingCat(true);
-      const res = await fetch(`${API_BASE}/categories/restore-defaults`, {
+      const res = await apiFetch('/categories/restore-defaults', {
         method: 'POST',
-        headers: getAuthHeaders(),
-        credentials: 'include',
       });
       if (res.ok) {
         setCatActionSuccess('Restored all default categories.');
@@ -150,10 +143,8 @@ export const CategoriesRulesSettings: React.FC<CategoriesRulesSettingsProps> = (
     try {
       setIsSubmittingCat(true);
       if (editingCategory) {
-        const res = await fetch(`${API_BASE}/categories/${editingCategory.id}`, {
+        const res = await apiFetch(`/categories/${editingCategory.id}`, {
           method: 'PATCH',
-          headers: getAuthHeaders(),
-          credentials: 'include',
           body: JSON.stringify({
             name: catNameInput.trim(),
             group: catGroupInput.trim(),
@@ -168,10 +159,8 @@ export const CategoriesRulesSettings: React.FC<CategoriesRulesSettingsProps> = (
           onRefreshData?.();
         }
       } else {
-        const res = await fetch(`${API_BASE}/categories`, {
+        const res = await apiFetch('/categories', {
           method: 'POST',
-          headers: getAuthHeaders(),
-          credentials: 'include',
           body: JSON.stringify({
             name: catNameInput.trim(),
             group: catGroupInput.trim(),
@@ -193,10 +182,8 @@ export const CategoriesRulesSettings: React.FC<CategoriesRulesSettingsProps> = (
 
   const handleDeleteRule = async (ruleId: string, pattern: string) => {
     try {
-      const res = await fetch(`${API_BASE}/categories/rules/${ruleId}`, {
+      const res = await apiFetch(`/categories/rules/${ruleId}`, {
         method: 'DELETE',
-        headers: getAuthHeaders(),
-        credentials: 'include',
       });
       if (res.ok) {
         setCatActionSuccess(`Deleted auto-categorization rule for "${pattern}".`);
