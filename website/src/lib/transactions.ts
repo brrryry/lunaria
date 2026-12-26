@@ -1,3 +1,5 @@
+import { normalizePlaidCategory } from '@lunaria/types';
+
 /**
  * Utility functions for identifying transfers and credit card payments.
  * In double-entry and personal accounting, credit card payments are transfers between accounts
@@ -211,54 +213,8 @@ export function resolveExpenseDisplayCategory(tx: {
   const rawSub = (tx.subCategory || '').trim();
   const merchant = (tx.merchantName || tx.name || '').trim().toLowerCase();
 
-  // 1. If the transaction already has a specific user-assigned or system category
-  // (not empty and not an uncurated raw Plaid code), strictly respect the user's category!
-  const isRawPlaidOrGeneric =
-    !rawCat ||
-    /^(services?|general_services?|general_merchandise|rent_and_utilities|food_and_drink|loan_payments|uncategorized|other)$/i.test(
-      rawCat,
-    );
-
-  if (!isRawPlaidOrGeneric) {
-    return { category: rawCat };
-  }
-
-  // 2. Normalizations for raw Plaid taxonomy codes matching Lunaria's system category names
-  if (/^general_merchandise$/i.test(rawCat)) return { category: 'Shopping & Tech' };
-  if (/^food_and_drink$/i.test(rawCat)) return { category: 'Food & Dining' };
-  if (/^transportation$/i.test(rawCat)) return { category: 'Auto & Transport' };
-  if (/^rent_and_utilities$/i.test(rawCat)) return { category: 'Housing & Rent' };
-  if (/^loan_payments$/i.test(rawCat)) return { category: 'Loan Payments' };
-
-  // 3. If category is generic "Services" or "GENERAL_SERVICES" or unassigned
+  // If category is generic "Services" or "GENERAL_SERVICES" or unassigned, refine with merchant/subCategory clues
   if (/^(services?|general_services?)$/i.test(rawCat) || !rawCat) {
-    if (rawSub && !/^(services?|general_services?|other)$/i.test(rawSub)) {
-      if (/streaming|subscription/i.test(rawSub)) {
-        return { category: 'Subscriptions & Streaming', explanation: 'Recurring media and streaming entertainment' };
-      }
-      if (/telecommunication|cable|internet|phone|cellular/i.test(rawSub)) {
-        return { category: 'Utilities & Bills', explanation: 'Mobile, internet, and communication bills' };
-      }
-      if (/automotive|car|repair/i.test(rawSub)) {
-        return { category: 'Auto & Transport', explanation: 'Vehicle service, parking, and transit' };
-      }
-      if (/personal care|beauty|fitness|gym|hair/i.test(rawSub)) {
-        return { category: 'Personal Care & Fitness', explanation: 'Gyms, grooming, salons, and wellness' };
-      }
-      if (/software|cloud|hosting|tech|developer/i.test(rawSub)) {
-        return { category: 'Shopping & Tech', explanation: 'Developer tools, cloud hosting, and productivity apps' };
-      }
-      if (/financial|accounting|legal|tax/i.test(rawSub)) {
-        return { category: 'Financial & Professional', explanation: 'Advisors, legal, and financial services' };
-      }
-      if (/home|cleaning|maintenance|laundry/i.test(rawSub)) {
-        return { category: 'Home & Maintenance', explanation: 'House cleaning, yard care, and maintenance' };
-      }
-      const titleCaseSub = rawSub.charAt(0).toUpperCase() + rawSub.slice(1);
-      return { category: `${titleCaseSub} Services`, explanation: `Services categorized under ${rawSub}` };
-    }
-
-    // Infer from merchant if subCategory is empty
     if (/netflix|spotify|hulu|disney|apple\.com\/bill|google \*|prime|hbo|youtube|patreon|crunchyroll/i.test(merchant)) {
       return { category: 'Subscriptions & Streaming', explanation: 'Recurring media, streaming, and app subscriptions' };
     }
@@ -268,14 +224,21 @@ export function resolveExpenseDisplayCategory(tx: {
     if (/verizon|at&t|t-mobile|comcast|xfinity|spectrum|coned|electric|water|gas|utility/i.test(merchant)) {
       return { category: 'Utilities & Bills', explanation: 'Internet, mobile, and utility providers' };
     }
-
-    return {
-      category: 'Subscriptions & Services',
-      explanation: 'SaaS, digital subscriptions, utility bills, and personal services',
-    };
   }
 
-  return { category: rawCat || 'General' };
+  // Canonical Plaid -> Lunaria normalization (strictly preserves custom user categories)
+  const normalized = normalizePlaidCategory({
+    category: rawCat,
+    subCategory: rawSub,
+    name: tx.name,
+    merchantName: tx.merchantName,
+  });
+
+  if (normalized && normalized !== 'Uncategorized') {
+    return { category: normalized };
+  }
+
+  return { category: rawCat || 'Uncategorized' };
 }
 
 // Backwards-compatible alias for existing imports
@@ -392,6 +355,68 @@ export function deduplicateTransactionsList<T extends {
   }
 
   return uniqueItems.filter((tx) => !tx.id || !supersededPendingIds.has(tx.id));
+}
+
+export interface TransactionsPageResponse<T = any> {
+  items?: T[];
+  count?: number;
+  limit?: number;
+  offset?: number;
+  hasMore?: boolean;
+}
+
+export interface FetchAllTransactionsOptions {
+  pageSize?: number;
+  maxPages?: number;
+  fetchImpl?: typeof fetch;
+}
+
+export async function fetchAllTransactions<
+  T extends {
+    id?: string;
+    plaidTransactionId?: string | null;
+    accountId?: string;
+    account?: string;
+    amount: number | string;
+    date: string;
+    name?: string | null;
+    merchantName?: string | null;
+    pending?: boolean;
+  } = any,
+>(
+  apiBase: string,
+  options: FetchAllTransactionsOptions = {},
+): Promise<T[] | null> {
+  const pageSize = options.pageSize ?? 1000;
+  const maxPages = options.maxPages ?? 50;
+  const fetchFn = options.fetchImpl ?? fetch;
+
+  const allItems: T[] = [];
+  let offset = 0;
+
+  for (let page = 0; page < maxPages; page++) {
+    const res = await fetchFn(
+      `${apiBase}/transactions?limit=${pageSize}&offset=${offset}`,
+      { credentials: 'include' },
+    );
+
+    if (!res.ok) {
+      if (page === 0) return null;
+      break;
+    }
+
+    const data: TransactionsPageResponse<T> = await res.json();
+    const pageItems = data.items || [];
+    allItems.push(...pageItems);
+
+    if (!data.hasMore) {
+      break;
+    }
+
+    offset += pageSize;
+  }
+
+  return deduplicateTransactionsList(allItems);
 }
 
 

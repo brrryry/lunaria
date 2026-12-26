@@ -4,6 +4,12 @@
 
 set -e
 
+API_KEY="${LUNARIA_AGENT_API_KEY:-}"
+if [ -z "${API_KEY//[[:space:]]/}" ]; then
+  echo '{"error": "LUNARIA_AGENT_API_KEY environment variable is required"}'
+  exit 1
+fi
+
 if [ -z "$LUNARIA_URL" ]; then
   if curl -s --max-time 1 http://lunaria-backend:3001/api/agent/info >/dev/null 2>&1; then
     LUNARIA_URL="http://lunaria-backend:3001/api"
@@ -13,8 +19,6 @@ if [ -z "$LUNARIA_URL" ]; then
     LUNARIA_URL="http://localhost:3001/api"
   fi
 fi
-
-API_KEY="${LUNARIA_AGENT_API_KEY:-lunaria_sec_53709a29af6c6dca6ef9050c4da79eb4}"
 
 COMMAND="${1:-info}"
 

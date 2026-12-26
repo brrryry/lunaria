@@ -8,34 +8,31 @@ import {
   userCategoryExclusions,
   accounts,
 } from '@lunaria/db';
-import { and, eq, gte, lte, gt, desc, sql, or, isNull } from 'drizzle-orm';
+import { and, eq, gte, lte, lt, gt, desc, sql, or, isNull } from 'drizzle-orm';
 
 import {
   MonthlyBudgetSummary,
   CategoryBudgetEntry,
   UpdateBudgetDto,
+  normalizePlaidCategory,
 } from '@lunaria/types';
 import { DATABASE_TOKEN } from '../database/database.module.js';
-import { reconcilePendingTransactionsInDb } from '../transactions/transactions.service.js';
 
-const DEFAULT_INCOME_CATEGORIES = [
-  'Income',
-  'Salary',
-  'Investments',
+const SYSTEM_INCOME_CATEGORIES = [
+  'Direct Deposit / Income',
   'Other Income',
 ];
 
-const DEFAULT_EXPENSE_CATEGORIES = [
-  'Living Expenses',
-  'Food & Lifestyle',
-  'Discretionary',
-  'Financial',
-  'Transportation',
-  'Utilities',
+const SYSTEM_EXPENSE_CATEGORIES = [
+  'Housing & Rent',
+  'Food & Dining',
+  'Groceries',
+  'Shopping & Tech',
+  'Auto & Transport',
+  'Travel',
+  'Utilities & Bills',
   'Entertainment',
-  'Healthcare',
-  'Shopping',
-  'General',
+  'Savings & Investments',
 ];
 
 @Injectable()
@@ -162,18 +159,17 @@ export class BudgetService {
     userId: string,
     month?: string,
   ): Promise<MonthlyBudgetSummary> {
-    try {
-      await reconcilePendingTransactionsInDb(this.db, userId);
-    } catch {
-      // Non-blocking fallback
-    }
-
     const activeMonth =
       month && /^\d{4}-\d{2}$/.test(month)
         ? month
         : new Date().toISOString().substring(0, 7);
 
     const { startDate, endDate } = this.getMonthDateRange(activeMonth);
+
+    // Prior 3-month window for historical averages
+    const [activeYearNum, activeMonthNum] = activeMonth.split('-').map(Number);
+    const prior3StartObj = new Date(activeYearNum, activeMonthNum - 4, 1);
+    const prior3StartDate = `${prior3StartObj.getFullYear()}-${String(prior3StartObj.getMonth() + 1).padStart(2, '0')}-01`;
 
     // 1. Fetch saved budgets for this user & month
     const savedBudgets = await this.db
@@ -220,56 +216,48 @@ export class BudgetService {
     }
 
 
-    // 2. Fetch all transactions for this user within this calendar month from active non-hidden accounts
-    const monthTransactions = await this.db
-      .select({
-        amount: transactions.amount,
-        category: transactions.category,
-        subCategory: transactions.subCategory,
-        name: transactions.name,
-        merchantName: transactions.merchantName,
-      })
-      .from(transactions)
-      .innerJoin(accounts, eq(transactions.accountId, accounts.id))
-      .where(
-        and(
-          eq(transactions.userId, userId),
-          eq(accounts.isHidden, false),
-          gte(transactions.date, startDate),
-          lte(transactions.date, endDate),
+    // 2. Fetch all transactions for this user within this calendar month AND prior 3 months from active non-hidden accounts
+    const [monthTransactions, prior3Transactions] = await Promise.all([
+      this.db
+        .select({
+          amount: transactions.amount,
+          category: transactions.category,
+          subCategory: transactions.subCategory,
+          name: transactions.name,
+          merchantName: transactions.merchantName,
+        })
+        .from(transactions)
+        .innerJoin(accounts, eq(transactions.accountId, accounts.id))
+        .where(
+          and(
+            eq(transactions.userId, userId),
+            eq(accounts.isHidden, false),
+            gte(transactions.date, startDate),
+            lte(transactions.date, endDate),
+          ),
         ),
-      );
+      this.db
+        .select({
+          amount: transactions.amount,
+          category: transactions.category,
+          subCategory: transactions.subCategory,
+          name: transactions.name,
+          merchantName: transactions.merchantName,
+          date: transactions.date,
+        })
+        .from(transactions)
+        .innerJoin(accounts, eq(transactions.accountId, accounts.id))
+        .where(
+          and(
+            eq(transactions.userId, userId),
+            eq(accounts.isHidden, false),
+            gte(transactions.date, prior3StartDate),
+            lt(transactions.date, startDate),
+          ),
+        ),
+    ]);
 
-    // 3. Aggregate actual amounts by category
-    // In our system: negative amount = income credit (e.g. paycheck -4850)
-    // positive amount = expense debit (e.g. rent 2400)
-    const actualIncomeMap = new Map<string, number>();
-    const actualExpenseMap = new Map<string, number>();
-
-    for (const tx of monthTransactions) {
-      const amt = Number(tx.amount) || 0;
-      const cat = tx.category || 'General';
-      const catKey = cat.toLowerCase();
-
-      // Exclude transfers and credit card payments to prevent double counting
-      if (this.isTransferOrCreditCardPayment(tx)) {
-        continue;
-      }
-
-      if (amt < 0) {
-        actualIncomeMap.set(
-          catKey,
-          (actualIncomeMap.get(catKey) || 0) + Math.abs(amt),
-        );
-      } else {
-        actualExpenseMap.set(
-          catKey,
-          (actualExpenseMap.get(catKey) || 0) + amt,
-        );
-      }
-    }
-
-    // 3b. Fetch user's custom categories and excluded system categories
+    // 3. Fetch user's custom categories and excluded system categories
     const allUserAndSystemCategories = await this.db
       .select()
       .from(categories)
@@ -286,14 +274,89 @@ export class BudgetService {
         .filter((c) => c.isSystem && excludedCategoryIds.has(c.id))
         .map((c) => c.name.toLowerCase()),
     );
+    const activeCategories = allUserAndSystemCategories.filter(
+      (c) => !c.isSystem || !excludedCategoryIds.has(c.id),
+    );
+    const activeCategoryNames = activeCategories.map((c) => c.name);
     const activeCustomCategories = allUserAndSystemCategories.filter(
       (c) => !c.isSystem && c.userId === userId,
     );
 
+    const resolveTxCategory = (tx: {
+      amount: string | number | null;
+      category: string | null;
+      subCategory: string | null;
+      name: string | null;
+      merchantName: string | null;
+    }) => {
+      const normalized = normalizePlaidCategory({
+        category: tx.category,
+        subCategory: tx.subCategory,
+        name: tx.name,
+        merchantName: tx.merchantName,
+        amount: tx.amount,
+        activeCategories: activeCategoryNames,
+      });
+      if (excludedSystemNamesLower.has(normalized.toLowerCase())) {
+        return 'Uncategorized';
+      }
+      return normalized;
+    };
+
+    // 3b. Aggregate actual amounts by normalized category
+    // In our system: negative amount = income credit (e.g. paycheck -4850)
+    // positive amount = expense debit (e.g. rent 2400)
+    const actualIncomeMap = new Map<string, number>();
+    const actualExpenseMap = new Map<string, number>();
+    const normalizedTxCategories = new Map<typeof monthTransactions[number], string>();
+
+    for (const tx of monthTransactions) {
+      // Exclude transfers and credit card payments to prevent double counting
+      if (this.isTransferOrCreditCardPayment(tx)) {
+        continue;
+      }
+
+      const amt = Number(tx.amount) || 0;
+      const cat = resolveTxCategory(tx);
+      normalizedTxCategories.set(tx, cat);
+      const catKey = cat.toLowerCase();
+
+      if (amt < 0) {
+        actualIncomeMap.set(
+          catKey,
+          (actualIncomeMap.get(catKey) || 0) + Math.abs(amt),
+        );
+      } else {
+        actualExpenseMap.set(
+          catKey,
+          (actualExpenseMap.get(catKey) || 0) + amt,
+        );
+      }
+    }
+
+    // 3c. Aggregate prior 3-month totals for average calculation
+    const priorIncomeMap = new Map<string, number>();
+    const priorExpenseMap = new Map<string, number>();
+    const priorMonthsPresent = new Set<string>();
+
+    for (const tx of prior3Transactions) {
+      if (this.isTransferOrCreditCardPayment(tx)) continue;
+      if (tx.date) priorMonthsPresent.add(tx.date.substring(0, 7));
+      const amt = Number(tx.amount) || 0;
+      const cat = resolveTxCategory(tx);
+      const catKey = cat.toLowerCase();
+      if (amt < 0) {
+        priorIncomeMap.set(catKey, (priorIncomeMap.get(catKey) || 0) + Math.abs(amt));
+      } else {
+        priorExpenseMap.set(catKey, (priorExpenseMap.get(catKey) || 0) + amt);
+      }
+    }
+    const priorMonthsDivisor = Math.max(1, priorMonthsPresent.size);
+
     // 4. Build Income Categories List
     const incomeCatNames = new Set<string>();
     // Default categories (excluding ones hidden by user)
-    DEFAULT_INCOME_CATEGORIES.forEach((c) => {
+    SYSTEM_INCOME_CATEGORIES.forEach((c) => {
       if (!excludedSystemNamesLower.has(c.toLowerCase())) {
         incomeCatNames.add(c);
       }
@@ -311,9 +374,9 @@ export class BudgetService {
       .filter((b) => b.type === 'income')
       .forEach((b) => incomeCatNames.add(b.category));
     // Actuals from transactions
-    for (const tx of monthTransactions) {
-      if (Number(tx.amount) < 0 && tx.category && !this.isTransferOrCreditCardPayment(tx)) {
-        incomeCatNames.add(tx.category);
+    for (const [tx, cat] of normalizedTxCategories.entries()) {
+      if (Number(tx.amount) < 0 && cat) {
+        incomeCatNames.add(cat);
       }
     }
 
@@ -326,6 +389,8 @@ export class BudgetService {
         const percentSpent =
           budgeted > 0 ? Math.round((actual / budgeted) * 100) : 0;
 
+        const threeMonthAvg = Math.round(((priorIncomeMap.get(cat.toLowerCase()) || 0) / priorMonthsDivisor) * 100) / 100;
+
         return {
           category: cat,
           type: 'income',
@@ -333,13 +398,14 @@ export class BudgetService {
           actual: Math.round(actual * 100) / 100,
           remaining: Math.round(remaining * 100) / 100,
           percentSpent,
+          threeMonthAvg,
         };
       },
     );
 
     // 5. Build Expense Categories List
     const expenseCatNames = new Set<string>();
-    DEFAULT_EXPENSE_CATEGORIES.forEach((c) => {
+    SYSTEM_EXPENSE_CATEGORIES.forEach((c) => {
       if (!excludedSystemNamesLower.has(c.toLowerCase())) {
         expenseCatNames.add(c);
       }
@@ -355,14 +421,14 @@ export class BudgetService {
       .filter((b) => b.type === 'expense')
       .forEach((b) => expenseCatNames.add(b.category));
 
-    for (const tx of monthTransactions) {
+    for (const [tx, cat] of normalizedTxCategories.entries()) {
       if (
         Number(tx.amount) >= 0 &&
-        tx.category &&
-        tx.category !== 'Income' &&
-        !this.isTransferOrCreditCardPayment(tx)
+        cat &&
+        cat !== 'Income' &&
+        cat !== 'Direct Deposit / Income'
       ) {
-        expenseCatNames.add(tx.category);
+        expenseCatNames.add(cat);
       }
     }
 
@@ -376,6 +442,8 @@ export class BudgetService {
       const percentSpent =
         budgeted > 0 ? Math.round((actual / budgeted) * 100) : 0;
 
+      const threeMonthAvg = Math.round(((priorExpenseMap.get(cat.toLowerCase()) || 0) / priorMonthsDivisor) * 100) / 100;
+
       return {
         category: cat,
         type: 'expense',
@@ -383,6 +451,7 @@ export class BudgetService {
         actual: Math.round(actual * 100) / 100,
         remaining: Math.round(remaining * 100) / 100,
         percentSpent,
+        threeMonthAvg,
       };
     });
 

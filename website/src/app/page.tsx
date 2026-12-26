@@ -8,7 +8,9 @@ import { CashFlowWidget } from '@/components/widgets/CashFlowWidget';
 import { InvestmentGraphWidget } from '@/components/widgets/InvestmentGraphWidget';
 import { RecentTransactionsWidget } from '@/components/widgets/RecentTransactionsWidget';
 import { SpendingBreakdownWidget } from '@/components/widgets/SpendingBreakdownWidget';
-import { TransactionsView } from '@/components/views/TransactionsView';
+import { BudgetSnapshotWidget } from '@/components/widgets/BudgetSnapshotWidget';
+import { UpcomingBillsWidget } from '@/components/widgets/UpcomingBillsWidget';
+import { TransactionsView, TransactionsFilterPreset } from '@/components/views/TransactionsView';
 import { InvestmentsView } from '@/components/views/InvestmentsView';
 import { BudgetView } from '@/components/views/BudgetView';
 import { CashFlowView } from '@/components/views/CashFlowView';
@@ -18,9 +20,42 @@ import { SettingsView } from '@/components/views/SettingsView';
 import { LoginView } from '@/components/views/LoginView';
 import { PlaidConnectModal } from '@/components/PlaidConnectModal';
 import { AiCopilotDrawer } from '@/components/ai/AiCopilotDrawer';
-import { deduplicateTransactionsList } from '@/lib/transactions';
-import { User } from '@lunaria/types';
-import { Loader2 } from 'lucide-react';
+import { fetchAllTransactions } from '@/lib/transactions';
+import { User, WidgetConfig } from '@lunaria/types';
+import {
+  Loader2,
+  GripVertical,
+  ArrowUp,
+  ArrowDown,
+  Maximize2,
+  Minimize2,
+  Eye,
+  EyeOff,
+  RotateCcw,
+  SlidersHorizontal,
+  Check,
+  ArrowUpRight,
+} from 'lucide-react';
+
+const DEFAULT_WIDGETS: WidgetConfig[] = [
+  { id: 'net_worth', type: 'net_worth', title: 'Net Worth Overview', size: 'full', order: 0, visible: true },
+  { id: 'cash_flow', type: 'cash_flow', title: 'Cash Flow', size: 'md', order: 1, visible: true },
+  { id: 'spending_summary', type: 'spending_summary', title: 'Spending Breakdown', size: 'md', order: 2, visible: true },
+  { id: 'investment_graph', type: 'investment_graph', title: 'Investments', size: 'md', order: 3, visible: true },
+  { id: 'recent_transactions', type: 'recent_transactions', title: 'Recent Activity', size: 'md', order: 4, visible: true },
+  { id: 'budget_progress', type: 'budget_progress', title: 'Budget Snapshot', size: 'md', order: 5, visible: true },
+  { id: 'recurring_expenses', type: 'recurring_expenses', title: 'Recurring & Bills', size: 'md', order: 6, visible: true },
+];
+
+const WIDGET_TARGET_TAB: Record<string, { tab: string; label: string }> = {
+  net_worth: { tab: 'accounts', label: 'Accounts' },
+  cash_flow: { tab: 'cashflow', label: 'Cash Flow' },
+  spending_summary: { tab: 'budget', label: 'Budget' },
+  investment_graph: { tab: 'investments', label: 'Investments' },
+  recent_transactions: { tab: 'transactions', label: 'Transactions' },
+  budget_progress: { tab: 'budget', label: 'Budget' },
+  recurring_expenses: { tab: 'recurring', label: 'Recurring' },
+};
 
 const API_BASE =
   process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api';
@@ -100,6 +135,111 @@ export default function DashboardPage() {
   const [accounts, setAccounts] = useState<any[]>([]);
   const [transactions, setTransactions] = useState<any[]>([]);
   const [isLiveConnected, setIsLiveConnected] = useState<boolean>(false);
+  const [txFilterPreset, setTxFilterPreset] = useState<TransactionsFilterPreset | null>(null);
+
+  const navigateToTransactionsWithFilter = useCallback(
+    (preset: Omit<TransactionsFilterPreset, 'key'>) => {
+      setTxFilterPreset({ ...preset, key: Date.now() });
+      handleSelectTab('transactions');
+    },
+    [handleSelectTab],
+  );
+
+  // Modular / Movable Dashboard Widgets State
+  const [widgetsLayout, setWidgetsLayout] = useState<WidgetConfig[]>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const saved = localStorage.getItem('lunaria_dashboard_widgets');
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        }
+      } catch { }
+    }
+    return DEFAULT_WIDGETS;
+  });
+  const [isEditingLayout, setIsEditingLayout] = useState<boolean>(false);
+  const [draggedWidgetId, setDraggedWidgetId] = useState<string | null>(null);
+  const [dragOverWidgetId, setDragOverWidgetId] = useState<string | null>(null);
+
+  const persistWidgetsLayout = useCallback(async (nextLayout: WidgetConfig[]) => {
+    const normalized = nextLayout.map((w, idx) => ({ ...w, order: idx }));
+    setWidgetsLayout(normalized);
+    if (typeof window !== 'undefined') {
+      localStorage.setItem('lunaria_dashboard_widgets', JSON.stringify(normalized));
+    }
+    try {
+      await fetch(`${API_BASE}/widgets`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ widgets: normalized }),
+      });
+    } catch {
+      // Offline / non-blocking
+    }
+  }, []);
+
+  const moveWidget = (widgetId: string, direction: -1 | 1) => {
+    const idx = widgetsLayout.findIndex((w) => w.id === widgetId);
+    if (idx === -1) return;
+    const targetIdx = idx + direction;
+    if (targetIdx < 0 || targetIdx >= widgetsLayout.length) return;
+    const copy = [...widgetsLayout];
+    const [removed] = copy.splice(idx, 1);
+    copy.splice(targetIdx, 0, removed);
+    persistWidgetsLayout(copy);
+  };
+
+  const toggleWidgetSize = (widgetId: string) => {
+    const next = widgetsLayout.map((w) =>
+      w.id === widgetId ? { ...w, size: (w.size === 'full' ? 'md' : 'full') as WidgetConfig['size'] } : w,
+    );
+    persistWidgetsLayout(next);
+  };
+
+  const toggleWidgetVisibility = (widgetId: string) => {
+    const next = widgetsLayout.map((w) =>
+      w.id === widgetId ? { ...w, visible: !w.visible } : w,
+    );
+    persistWidgetsLayout(next);
+  };
+
+  const resetWidgetsLayout = () => {
+    persistWidgetsLayout(DEFAULT_WIDGETS);
+  };
+
+  const handleWidgetDrop = (targetId: string) => {
+    if (!draggedWidgetId || draggedWidgetId === targetId) {
+      setDraggedWidgetId(null);
+      setDragOverWidgetId(null);
+      return;
+    }
+    const fromIdx = widgetsLayout.findIndex((w) => w.id === draggedWidgetId);
+    const toIdx = widgetsLayout.findIndex((w) => w.id === targetId);
+    if (fromIdx === -1 || toIdx === -1) return;
+    const copy = [...widgetsLayout];
+    const [moved] = copy.splice(fromIdx, 1);
+    copy.splice(toIdx, 0, moved);
+    persistWidgetsLayout(copy);
+    setDraggedWidgetId(null);
+    setDragOverWidgetId(null);
+  };
+
+  const handleWidgetCardClick = (e: React.MouseEvent, targetTab?: string) => {
+    if (isEditingLayout || !targetTab) return;
+    const targetEl = e.target as HTMLElement | null;
+    if (!targetEl) return;
+    // Do not hijack clicks on interactive controls or chart elements
+    if (
+      targetEl.closest(
+        'button, a, input, select, textarea, [role="button"], .recharts-wrapper, [data-no-card-nav]',
+      )
+    ) {
+      return;
+    }
+    handleSelectTab(targetTab);
+  };
 
   const handleOpenNewPlaid = useCallback(() => {
     setUpdateItem(null);
@@ -118,10 +258,11 @@ export default function DashboardPage() {
   // Fetch real data from backend
   const fetchDashboardData = useCallback(async () => {
     try {
-      // Fetch accounts and transactions in parallel with session credentials
-      const [accRes, txRes] = await Promise.all([
+      // Fetch accounts, paginated transactions, and widget layout in parallel with session credentials
+      const [accRes, allTransactions, widgetsRes] = await Promise.all([
         fetch(`${API_BASE}/transactions/accounts`, { credentials: 'include' }),
-        fetch(`${API_BASE}/transactions?limit=2000`, { credentials: 'include' }),
+        fetchAllTransactions(API_BASE),
+        fetch(`${API_BASE}/widgets`, { credentials: 'include' }),
       ]);
 
       if (accRes.ok) {
@@ -130,10 +271,18 @@ export default function DashboardPage() {
         setIsLiveConnected(Boolean(accData && accData.length > 0));
       }
 
-      if (txRes.ok) {
-        const txData = await txRes.json();
-        const rawItems = txData.items || [];
-        setTransactions(deduplicateTransactionsList(rawItems));
+      if (allTransactions !== null) {
+        setTransactions(allTransactions);
+      }
+
+      if (widgetsRes.ok) {
+        const wData = await widgetsRes.json();
+        if (Array.isArray(wData) && wData.length > 0) {
+          setWidgetsLayout(wData);
+          if (typeof window !== 'undefined') {
+            localStorage.setItem('lunaria_dashboard_widgets', JSON.stringify(wData));
+          }
+        }
       }
     } catch (err) {
       console.warn('Backend API not yet reachable:', err);
@@ -237,6 +386,7 @@ export default function DashboardPage() {
             transactions={transactions}
             accounts={accounts}
             onTransactionsUpdated={() => fetchDashboardData()}
+            initialFilter={txFilterPreset}
           />
         );
       case 'recurring':
@@ -254,9 +404,28 @@ export default function DashboardPage() {
           />
         );
       case 'budget':
-        return <BudgetView />;
+        return (
+          <BudgetView
+            onSelectCategory={(category, month) => {
+              const [y, m] = month.split('-').map(Number);
+              const lastDay = new Date(y, m, 0).getDate();
+              navigateToTransactionsWithFilter({
+                category,
+                startDate: `${month}-01`,
+                endDate: `${month}-${String(lastDay).padStart(2, '0')}`,
+              });
+            }}
+          />
+        );
       case 'cashflow':
-        return <CashFlowView transactions={transactions} />;
+        return (
+          <CashFlowView
+            transactions={transactions}
+            onSelectCategory={(category) =>
+              navigateToTransactionsWithFilter({ category })
+            }
+          />
+        );
       case 'accounts':
         return (
           <AccountsView
@@ -274,14 +443,55 @@ export default function DashboardPage() {
           />
         );
       case 'dashboard':
-      default:
+      default: {
+        const renderWidgetBody = (widgetId: string) => {
+          switch (widgetId) {
+            case 'net_worth':
+              return <NetWorthWidget accounts={accounts} />;
+            case 'cash_flow':
+              return <CashFlowWidget transactions={transactions} defaultTimeframe="1M" />;
+            case 'spending_summary':
+              return (
+                <SpendingBreakdownWidget
+                  transactions={transactions}
+                  defaultTimeframe="1M"
+                  onSelectCategory={(category) =>
+                    navigateToTransactionsWithFilter({ category })
+                  }
+                />
+              );
+            case 'investment_graph':
+              return (
+                <InvestmentGraphWidget
+                  accounts={accounts}
+                  onOpenPlaid={handleOpenNewPlaid}
+                />
+              );
+            case 'recent_transactions':
+              return (
+                <RecentTransactionsWidget
+                  transactions={transactions}
+                  onViewAll={() => handleSelectTab('transactions')}
+                />
+              );
+            case 'budget_progress':
+              return <BudgetSnapshotWidget />;
+            case 'recurring_expenses':
+              return <UpcomingBillsWidget />;
+            default:
+              return null;
+          }
+        };
+
+        const visibleWidgets = widgetsLayout.filter((w) => isEditingLayout || w.visible);
+
         return (
           <div className="space-y-6">
             {/* 1. Header & Welcome Strip */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
               <div>
                 <h1 className="text-xl sm:text-2xl md:text-3xl font-extrabold text-slate-900 dark:text-white tracking-tight">
-                  Hi {userFirstName} :3
+                  Welcome back, {userFirstName}
                 </h1>
                 <p className="text-xs md:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
                   {isLiveConnected
@@ -291,43 +501,174 @@ export default function DashboardPage() {
                 </p>
               </div>
 
-              <div className="flex items-center gap-2 px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-xl bg-white/80 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-300 shadow-sm self-start sm:self-auto shrink-0 max-w-full">
-                <span
-                  className={`w-2 h-2 rounded-full shrink-0 ${isLiveConnected ? 'bg-emerald-400' : 'bg-indigo-400'
-                    } animate-pulse`}
-                />
-                <span className="truncate text-[11px] sm:text-xs">
-                  {isLiveConnected
-                    ? 'Live Plaid Bank Connection Active'
-                    : 'Authenticated • Port 3001'}
-                </span>
+              <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto shrink-0 max-w-full">
+                <div className="flex items-center gap-2 px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-xl bg-white/80 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-300 shadow-sm">
+                  <span
+                    className={`w-2 h-2 rounded-full shrink-0 ${isLiveConnected ? 'bg-emerald-400' : 'bg-indigo-400'
+                      } animate-pulse`}
+                  />
+                  <span className="truncate text-[11px] sm:text-xs">
+                    {isLiveConnected
+                      ? 'Live Plaid Bank Connection Active'
+                      : 'Authenticated • Port 3001'}
+                  </span>
+                </div>
+
+                {isEditingLayout ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={resetWidgetsLayout}
+                      className="flex items-center gap-1.5 px-3 py-1.5 sm:py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800 transition-all cursor-pointer shadow-sm"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>Reset</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setIsEditingLayout(false)}
+                      className="flex items-center gap-1.5 px-3.5 py-1.5 sm:py-2 rounded-xl text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-500 transition-all cursor-pointer shadow-sm"
+                    >
+                      <Check className="w-3.5 h-3.5" />
+                      <span>Done</span>
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setIsEditingLayout(true)}
+                    className="flex items-center gap-1.5 px-3 py-1.5 sm:py-2 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-300 bg-white/90 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 hover:border-indigo-500/40 hover:text-indigo-600 dark:hover:text-indigo-400 transition-all cursor-pointer shadow-sm"
+                    title="Reorder, resize, or hide dashboard cards"
+                  >
+                    <SlidersHorizontal className="w-3.5 h-3.5" />
+                    <span>Customize</span>
+                  </button>
+                )}
               </div>
             </div>
 
-            {/* 2. Tier 1 (Hero): Net Worth Overview & Trajectory Curve */}
-            <div className="w-full">
-              <NetWorthWidget accounts={accounts} />
-            </div>
+            {isEditingLayout && (
+              <div className="px-4 py-2.5 rounded-xl bg-indigo-500/10 border border-indigo-500/20 text-xs text-indigo-700 dark:text-indigo-300 flex items-center justify-between gap-2">
+                <span>
+                  Drag and drop cards to reorder, toggle half/full width, or hide cards you don&apos;t need.
+                </span>
+              </div>
+            )}
 
-            {/* 3. Tier 2 (Key Vitals): Cash Flow & Spending Breakdown */}
+            {/* Modular Clickable & Movable Widget Grid */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-stretch">
-              <CashFlowWidget transactions={transactions} defaultTimeframe="1M" />
-              <SpendingBreakdownWidget transactions={transactions} defaultTimeframe="1M" />
-            </div>
+              {visibleWidgets.map((widget, index) => {
+                const targetInfo = WIDGET_TARGET_TAB[widget.id];
+                const isFull = widget.size === 'full' || widget.size === 'lg';
+                const isDragging = draggedWidgetId === widget.id;
+                const isDragOver = dragOverWidgetId === widget.id && draggedWidgetId !== widget.id;
 
-            {/* 4. Tier 3 (Assets & Activity): Investments & Recent Activity */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-stretch">
-              <InvestmentGraphWidget
-                accounts={accounts}
-                onOpenPlaid={handleOpenNewPlaid}
-              />
-              <RecentTransactionsWidget
-                transactions={transactions}
-                onViewAll={() => handleSelectTab('transactions')}
-              />
+                return (
+                  <div
+                    key={widget.id}
+                    draggable={isEditingLayout}
+                    onDragStart={() => setDraggedWidgetId(widget.id)}
+                    onDragOver={(e) => {
+                      if (!isEditingLayout) return;
+                      e.preventDefault();
+                      setDragOverWidgetId(widget.id);
+                    }}
+                    onDragLeave={() => setDragOverWidgetId(null)}
+                    onDrop={() => handleWidgetDrop(widget.id)}
+                    onDragEnd={() => {
+                      setDraggedWidgetId(null);
+                      setDragOverWidgetId(null);
+                    }}
+                    onClick={(e) => handleWidgetCardClick(e, targetInfo?.tab)}
+                    className={`relative group rounded-2xl transition-all duration-200 ${
+                      isFull ? 'lg:col-span-2' : 'lg:col-span-1'
+                    } ${
+                      !isEditingLayout && targetInfo
+                        ? 'cursor-pointer hover:ring-2 hover:ring-indigo-500/30 dark:hover:ring-indigo-400/30'
+                        : ''
+                    } ${
+                      isEditingLayout
+                        ? 'ring-2 ring-dashed ring-indigo-500/40 dark:ring-indigo-400/40'
+                        : ''
+                    } ${isDragging ? 'opacity-40 scale-[0.99]' : ''} ${
+                      isDragOver ? 'ring-2 ring-purple-500 scale-[1.01]' : ''
+                    } ${!widget.visible ? 'opacity-50 grayscale' : ''}`}
+                  >
+                    {/* Edit Controls Toolbar */}
+                    {isEditingLayout && (
+                      <div
+                        data-no-card-nav="true"
+                        className="flex items-center justify-between px-3 py-1.5 mb-1.5 rounded-xl bg-white/95 dark:bg-slate-900/95 border border-indigo-500/30 shadow-sm text-xs"
+                      >
+                        <div className="flex items-center gap-2 font-semibold text-slate-700 dark:text-slate-200 cursor-grab active:cursor-grabbing">
+                          <GripVertical className="w-4 h-4 text-indigo-500" />
+                          <span>{widget.title}</span>
+                        </div>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => moveWidget(widget.id, -1)}
+                            disabled={index === 0}
+                            className="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 cursor-pointer"
+                            title="Move Earlier"
+                          >
+                            <ArrowUp className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => moveWidget(widget.id, 1)}
+                            disabled={index === visibleWidgets.length - 1}
+                            className="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 cursor-pointer"
+                            title="Move Later"
+                          >
+                            <ArrowDown className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => toggleWidgetSize(widget.id)}
+                            className="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                            title={isFull ? 'Switch to Half Width' : 'Switch to Full Width'}
+                          >
+                            {isFull ? (
+                              <Minimize2 className="w-3.5 h-3.5" />
+                            ) : (
+                              <Maximize2 className="w-3.5 h-3.5" />
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => toggleWidgetVisibility(widget.id)}
+                            className="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                            title={widget.visible ? 'Hide Card' : 'Show Card'}
+                          >
+                            {widget.visible ? (
+                              <Eye className="w-3.5 h-3.5 text-emerald-500" />
+                            ) : (
+                              <EyeOff className="w-3.5 h-3.5 text-slate-400" />
+                            )}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Quick View Pill on Hover (when not editing) */}
+                    {!isEditingLayout && targetInfo && (
+                      <div className="pointer-events-none absolute top-3 right-3 z-20 opacity-0 group-hover:opacity-100 transition-opacity duration-150">
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold bg-indigo-600/90 text-white shadow-md backdrop-blur-sm">
+                          <span>Open {targetInfo.label}</span>
+                          <ArrowUpRight className="w-3 h-3" />
+                        </span>
+                      </div>
+                    )}
+
+                    <div className="h-full">{renderWidgetBody(widget.id)}</div>
+                  </div>
+                );
+              })}
             </div>
           </div>
         );
+      }
     }
   };
 
