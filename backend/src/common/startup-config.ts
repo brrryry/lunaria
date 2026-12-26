@@ -47,7 +47,9 @@ export function validateProductionSecrets(
   const agentApiKey = (configService.get<string>('LUNARIA_AGENT_API_KEY') || '').trim();
   if (
     agentApiKey &&
-    (agentApiKey.length < 32 || agentApiKey === PLACEHOLDER_AGENT_API_KEY)
+    (agentApiKey.length < 32 ||
+      agentApiKey === PLACEHOLDER_AGENT_API_KEY ||
+      agentApiKey.startsWith('your_'))
   ) {
     errors.push('LUNARIA_AGENT_API_KEY must be a non-placeholder value of at least 32 characters when set in production');
   }
