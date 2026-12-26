@@ -22,6 +22,7 @@ import {
 import { SpendingBreakdownWidget } from '../widgets/SpendingBreakdownWidget';
 import { isTransferOrCreditCardPayment, getTransactionDisplayCategory } from '@/lib/transactions';
 import { downloadCsv } from '@/lib/exportCsv';
+import { Money } from '@/components/ui/Money';
 
 interface CashFlowViewProps {
   transactions?: any[];
@@ -198,7 +199,7 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
           <div className="flex items-center gap-2">
             <Info className="w-3.5 h-3.5 text-indigo-500 dark:text-indigo-400 shrink-0" />
             <span>
-              <strong>Accurate Cash Flow:</strong> Filtered out ${excludedTransfersAmount.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })} in credit card bill payments and account transfers to prevent double counting.
+              <strong>Accurate Cash Flow:</strong> Filtered out <Money amount={excludedTransfersAmount} /> in credit card bill payments and account transfers to prevent double counting.
             </span>
           </div>
           <span className="text-slate-500 hidden sm:inline">
@@ -218,10 +219,16 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
             </div>
           </div>
           <div className="text-2xl font-extrabold text-emerald-600 dark:text-emerald-400 mt-2">
-            ${income.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            <Money amount={income} />
           </div>
           <p className="text-[11px] text-slate-500 mt-1">
-            {monthsSpan > 1 ? `~$${monthlyAverageEarned.toFixed(0)}/mo average` : `${activeTimeframeObj.fullLabel} deposits & income`}
+            {monthsSpan > 1 ? (
+              <>
+                ~<Money amount={monthlyAverageEarned} />/mo average
+              </>
+            ) : (
+              `${activeTimeframeObj.fullLabel} deposits & income`
+            )}
           </p>
         </div>
 
@@ -234,10 +241,16 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
             </div>
           </div>
           <div className="text-2xl font-extrabold text-slate-900 dark:text-white mt-2">
-            ${spent.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            <Money amount={spent} />
           </div>
           <p className="text-[11px] text-slate-500 mt-1">
-            {monthsSpan > 1 ? `~$${monthlyAverageSpent.toFixed(0)}/mo average` : `${activeTimeframeObj.fullLabel} living expenses`}
+            {monthsSpan > 1 ? (
+              <>
+                ~<Money amount={monthlyAverageSpent} />/mo average
+              </>
+            ) : (
+              `${activeTimeframeObj.fullLabel} living expenses`
+            )}
           </p>
         </div>
 
@@ -260,7 +273,7 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
               netSurplus >= 0 ? 'text-indigo-600 dark:text-indigo-300' : 'text-rose-600 dark:text-rose-400'
             }`}
           >
-            {netSurplus >= 0 ? '+' : '-'}${Math.abs(netSurplus).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            <Money amount={netSurplus} showSign />
           </div>
           <p className="text-[11px] text-slate-500 mt-1">
             {netSurplus >= 0 ? 'Net positive surplus' : 'Net cash deficit'}

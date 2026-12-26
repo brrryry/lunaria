@@ -2,9 +2,24 @@
 
 import React, { useEffect, useState, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Loader2, ShieldAlert, ArrowLeft, RotateCcw, Lock } from 'lucide-react';
+import { ShieldAlert, ArrowLeft, RotateCcw, Lock } from 'lucide-react';
 import Link from 'next/link';
 import { syncEmailConsentPreference } from '@/lib/auth-consent';
+import { apiFetch } from '@/lib/apiClient';
+import { removeStorage, USER_STORAGE_KEYS } from '@/lib/storage';
+
+const AUTH_ERROR_MESSAGES: Record<string, string> = {
+  oauth_failed: 'Google authentication failed. Please try signing in again.',
+  access_denied: 'Sign-in was cancelled. You can try again whenever you are ready.',
+  session_expired: 'Your session expired. Please sign in again.',
+  invalid_state: 'Invalid authentication state. Please restart sign-in.',
+};
+
+function mapAuthError(code: string | null): string | null {
+  if (!code) return null;
+  if (code === 'unauthorized_email') return 'unauthorized_email';
+  return AUTH_ERROR_MESSAGES[code] || 'Authentication failed. Please try signing in again.';
+}
 
 function CallbackContent() {
   const router = useRouter();
@@ -13,11 +28,11 @@ function CallbackContent() {
   const [unauthorizedEmail, setUnauthorizedEmail] = useState<string | null>(null);
 
   useEffect(() => {
-    const err = searchParams.get('error');
+    const rawErr = searchParams.get('error');
     const email = searchParams.get('email');
 
-    if (err) {
-      setError(err);
+    if (rawErr) {
+      setError(mapAuthError(rawErr));
       if (email) {
         setUnauthorizedEmail(email);
       }
@@ -25,25 +40,16 @@ function CallbackContent() {
     }
 
     // Clean up any legacy localStorage token
-    localStorage.removeItem('lunaria_token');
+    removeStorage(USER_STORAGE_KEYS.legacyToken);
 
     // Verify the HttpOnly session cookie set by backend
-    const apiUrl = process.env.NEXT_PUBLIC_API_URL || '/api';
-    fetch(`${apiUrl}/auth/me`, {
-      credentials: 'include',
-    })
-      .then(async (res) => {
-        if (!res.ok) {
-          throw new Error('Authentication session could not be verified.');
-        }
-
-        await syncEmailConsentPreference(apiUrl);
-
-        // Transition to main dashboard
+    apiFetch('/auth/me', { suppressUnauthorizedEvent: true })
+      .then(async () => {
+        await syncEmailConsentPreference();
         router.replace('/');
       })
-      .catch((e: any) => {
-        setError(e?.message || 'Authentication failed. Please try signing in again.');
+      .catch(() => {
+        setError('Authentication session could not be verified. Please try signing in again.');
       });
   }, [searchParams, router]);
 
@@ -130,7 +136,6 @@ function CallbackContent() {
       <p className="text-xs text-slate-500">Preparing your personalized financial intelligence dashboard</p>
     </div>
   );
-
 }
 
 export default function AuthCallbackPage() {

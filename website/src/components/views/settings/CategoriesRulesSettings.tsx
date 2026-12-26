@@ -20,7 +20,8 @@ import type {
   TransactionRuleMatchField,
 } from '@lunaria/types';
 import { getTransactionDisplayCategory } from '@/lib/transactions';
-import { API_BASE, PRESET_COLORS, getAuthHeaders } from './types';
+import { apiFetch } from '@/lib/apiClient';
+import { PRESET_COLORS } from './types';
 import { CategoryFormModal, DeleteCategoryModal } from './CategoryModals';
 
 interface CategoriesRulesSettingsProps {
@@ -61,30 +62,19 @@ export const CategoriesRulesSettings: React.FC<CategoriesRulesSettingsProps> = (
   const fetchCategoriesData = useCallback(async () => {
     try {
       setIsLoadingCategories(true);
-      const [catsRes, excludedRes, rulesRes, autoRulesRes] = await Promise.all([
-        fetch(`${API_BASE}/categories`, { headers: getAuthHeaders(), credentials: 'include' }),
-        fetch(`${API_BASE}/categories/excluded`, { headers: getAuthHeaders(), credentials: 'include' }),
-        fetch(`${API_BASE}/categories/rules/all`, { headers: getAuthHeaders(), credentials: 'include' }),
-        fetch(`${API_BASE}/categories/rules`, { headers: getAuthHeaders(), credentials: 'include' }),
+      const [catsData, excludedData, rulesData, autoRulesData] = await Promise.all([
+        apiFetch<Category[]>('/categories'),
+        apiFetch<Category[]>('/categories/excluded'),
+        apiFetch<CategoryRule[]>('/categories/rules/all'),
+        apiFetch<TransactionRule[]>('/categories/rules'),
       ]);
 
-      if (catsRes.ok) {
-        const data = await catsRes.json();
-        setCategoriesList(data);
-      }
-      if (excludedRes.ok) {
-        const data = await excludedRes.json();
-        setExcludedList(data);
-        onExcludedCountChange?.(Array.isArray(data) ? data.length : 0);
-      }
-      if (rulesRes.ok) {
-        const data = await rulesRes.json();
-        setRulesList(data);
-      }
-      if (autoRulesRes.ok) {
-        const data = await autoRulesRes.json();
-        setAutoRulesList(Array.isArray(data) ? data : []);
-      }
+      setCategoriesList(Array.isArray(catsData) ? catsData : []);
+      const safeExcluded = Array.isArray(excludedData) ? excludedData : [];
+      setExcludedList(safeExcluded);
+      onExcludedCountChange?.(safeExcluded.length);
+      setRulesList(Array.isArray(rulesData) ? rulesData : []);
+      setAutoRulesList(Array.isArray(autoRulesData) ? autoRulesData : []);
     } catch (err) {
       console.warn('Failed to load categories/rules data:', err);
     } finally {
@@ -100,23 +90,19 @@ export const CategoriesRulesSettings: React.FC<CategoriesRulesSettingsProps> = (
     if (!deletingCategory) return;
     try {
       setIsSubmittingCat(true);
-      const res = await fetch(
-        `${API_BASE}/categories/${deletingCategory.id}?reassignTo=${encodeURIComponent(reassignTarget)}`,
-        {
-          method: 'DELETE',
-          headers: getAuthHeaders(),
-          credentials: 'include',
-        },
+      await apiFetch(
+        `/categories/${deletingCategory.id}?reassignTo=${encodeURIComponent(reassignTarget)}`,
+        { method: 'DELETE' },
       );
-      if (res.ok) {
-        setCatActionSuccess(
-          `Removed "${deletingCategory.name}" and reassigned transactions to "${reassignTarget}".`
-        );
-        setTimeout(() => setCatActionSuccess(null), 4000);
-        setDeletingCategory(null);
-        await fetchCategoriesData();
-        onRefreshData?.();
-      }
+      setCatActionSuccess(
+        `Removed "${deletingCategory.name}" and reassigned transactions to "${reassignTarget}".`,
+      );
+      setTimeout(() => setCatActionSuccess(null), 4000);
+      setDeletingCategory(null);
+      await fetchCategoriesData();
+      onRefreshData?.();
+    } catch (err) {
+      console.warn('Failed to delete category:', err);
     } finally {
       setIsSubmittingCat(false);
     }
@@ -125,17 +111,13 @@ export const CategoriesRulesSettings: React.FC<CategoriesRulesSettingsProps> = (
   const handleRestoreSingleCategory = async (catId: string, catName: string) => {
     try {
       setIsSubmittingCat(true);
-      const res = await fetch(`${API_BASE}/categories/${catId}/restore`, {
-        method: 'POST',
-        headers: getAuthHeaders(),
-        credentials: 'include',
-      });
-      if (res.ok) {
-        setCatActionSuccess(`Restored default category "${catName}".`);
-        setTimeout(() => setCatActionSuccess(null), 4000);
-        await fetchCategoriesData();
-        onRefreshData?.();
-      }
+      await apiFetch(`/categories/${catId}/restore`, { method: 'POST' });
+      setCatActionSuccess(`Restored default category "${catName}".`);
+      setTimeout(() => setCatActionSuccess(null), 4000);
+      await fetchCategoriesData();
+      onRefreshData?.();
+    } catch (err) {
+      console.warn('Failed to restore category:', err);
     } finally {
       setIsSubmittingCat(false);
     }
@@ -144,17 +126,13 @@ export const CategoriesRulesSettings: React.FC<CategoriesRulesSettingsProps> = (
   const handleRestoreAllDefaults = async () => {
     try {
       setIsSubmittingCat(true);
-      const res = await fetch(`${API_BASE}/categories/restore-defaults`, {
-        method: 'POST',
-        headers: getAuthHeaders(),
-        credentials: 'include',
-      });
-      if (res.ok) {
-        setCatActionSuccess('Restored all default categories.');
-        setTimeout(() => setCatActionSuccess(null), 4000);
-        await fetchCategoriesData();
-        onRefreshData?.();
-      }
+      await apiFetch('/categories/restore-defaults', { method: 'POST' });
+      setCatActionSuccess('Restored all default categories.');
+      setTimeout(() => setCatActionSuccess(null), 4000);
+      await fetchCategoriesData();
+      onRefreshData?.();
+    } catch (err) {
+      console.warn('Failed to restore default categories:', err);
     } finally {
       setIsSubmittingCat(false);
     }
@@ -166,42 +144,36 @@ export const CategoriesRulesSettings: React.FC<CategoriesRulesSettingsProps> = (
     try {
       setIsSubmittingCat(true);
       if (editingCategory) {
-        const res = await fetch(`${API_BASE}/categories/${editingCategory.id}`, {
+        await apiFetch(`/categories/${editingCategory.id}`, {
           method: 'PATCH',
-          headers: getAuthHeaders(),
-          credentials: 'include',
-          body: JSON.stringify({
+          body: {
             name: catNameInput.trim(),
             group: catGroupInput.trim(),
             color: catColorInput,
-          }),
+          },
         });
-        if (res.ok) {
-          setCatActionSuccess(`Updated category "${catNameInput}".`);
-          setTimeout(() => setCatActionSuccess(null), 4000);
-          setEditingCategory(null);
-          await fetchCategoriesData();
-          onRefreshData?.();
-        }
+        setCatActionSuccess(`Updated category "${catNameInput}".`);
+        setTimeout(() => setCatActionSuccess(null), 4000);
+        setEditingCategory(null);
+        await fetchCategoriesData();
+        onRefreshData?.();
       } else {
-        const res = await fetch(`${API_BASE}/categories`, {
+        await apiFetch('/categories', {
           method: 'POST',
-          headers: getAuthHeaders(),
-          credentials: 'include',
-          body: JSON.stringify({
+          body: {
             name: catNameInput.trim(),
             group: catGroupInput.trim(),
             color: catColorInput,
-          }),
+          },
         });
-        if (res.ok) {
-          setCatActionSuccess(`Created category "${catNameInput}".`);
-          setTimeout(() => setCatActionSuccess(null), 4000);
-          setIsCreatingCategory(false);
-          await fetchCategoriesData();
-          onRefreshData?.();
-        }
+        setCatActionSuccess(`Created category "${catNameInput}".`);
+        setTimeout(() => setCatActionSuccess(null), 4000);
+        setIsCreatingCategory(false);
+        await fetchCategoriesData();
+        onRefreshData?.();
       }
+    } catch (err) {
+      console.warn('Failed to save category:', err);
     } finally {
       setIsSubmittingCat(false);
     }
@@ -209,16 +181,10 @@ export const CategoriesRulesSettings: React.FC<CategoriesRulesSettingsProps> = (
 
   const handleDeleteRule = async (ruleId: string, pattern: string) => {
     try {
-      const res = await fetch(`${API_BASE}/categories/rules/${ruleId}`, {
-        method: 'DELETE',
-        headers: getAuthHeaders(),
-        credentials: 'include',
-      });
-      if (res.ok) {
-        setCatActionSuccess(`Deleted auto-categorization rule for "${pattern}".`);
-        setTimeout(() => setCatActionSuccess(null), 4000);
-        await fetchCategoriesData();
-      }
+      await apiFetch(`/categories/rules/${ruleId}`, { method: 'DELETE' });
+      setCatActionSuccess(`Deleted auto-categorization rule for "${pattern}".`);
+      setTimeout(() => setCatActionSuccess(null), 4000);
+      await fetchCategoriesData();
     } catch (err) {
       console.warn('Failed to delete rule:', err);
     }
@@ -460,19 +426,17 @@ export const CategoriesRulesSettings: React.FC<CategoriesRulesSettingsProps> = (
                 onClick={async () => {
                   try {
                     setIsApplyingRules(true);
-                    const res = await fetch(`${API_BASE}/categories/rules/apply`, {
-                      method: 'POST',
-                      headers: getAuthHeaders(),
-                      credentials: 'include',
-                    });
-                    if (res.ok) {
-                      const json = await res.json();
-                      setCatActionSuccess(
-                        `Applied rules across existing transactions (${json.updatedCount ?? 0} updated).`,
-                      );
-                      setTimeout(() => setCatActionSuccess(null), 4000);
-                      onRefreshData?.();
-                    }
+                    const json = await apiFetch<{ updatedCount?: number }>(
+                      '/categories/rules/apply',
+                      { method: 'POST' },
+                    );
+                    setCatActionSuccess(
+                      `Applied rules across existing transactions (${json?.updatedCount ?? 0} updated).`,
+                    );
+                    setTimeout(() => setCatActionSuccess(null), 4000);
+                    onRefreshData?.();
+                  } catch (err) {
+                    console.warn('Failed to apply rules:', err);
                   } finally {
                     setIsApplyingRules(false);
                   }
@@ -490,25 +454,23 @@ export const CategoriesRulesSettings: React.FC<CategoriesRulesSettingsProps> = (
                 if (!ruleAssignCategory.trim() && !ruleExcludeFromBudget) return;
                 try {
                   setIsSubmittingCat(true);
-                  const res = await fetch(`${API_BASE}/categories/rules`, {
+                  await apiFetch('/categories/rules', {
                     method: 'POST',
-                    headers: getAuthHeaders(),
-                    credentials: 'include',
-                    body: JSON.stringify({
+                    body: {
                       matchField: ruleMatchField,
                       matchValue: ruleMatchValue.trim(),
                       assignCategory: ruleAssignCategory.trim() || undefined,
                       excludeFromBudget: ruleExcludeFromBudget,
-                    }),
+                    },
                   });
-                  if (res.ok) {
-                    setRuleMatchValue('');
-                    setRuleAssignCategory('');
-                    setRuleExcludeFromBudget(false);
-                    setCatActionSuccess('Saved transaction rule.');
-                    setTimeout(() => setCatActionSuccess(null), 3000);
-                    await fetchCategoriesData();
-                  }
+                  setRuleMatchValue('');
+                  setRuleAssignCategory('');
+                  setRuleExcludeFromBudget(false);
+                  setCatActionSuccess('Saved transaction rule.');
+                  setTimeout(() => setCatActionSuccess(null), 3000);
+                  await fetchCategoriesData();
+                } catch (err) {
+                  console.warn('Failed to create rule:', err);
                 } finally {
                   setIsSubmittingCat(false);
                 }
@@ -596,10 +558,8 @@ export const CategoriesRulesSettings: React.FC<CategoriesRulesSettingsProps> = (
                     <button
                       type="button"
                       onClick={async () => {
-                        await fetch(`${API_BASE}/categories/rules/tx/${rule.id}`, {
+                        await apiFetch(`/categories/rules/tx/${rule.id}`, {
                           method: 'DELETE',
-                          headers: getAuthHeaders(),
-                          credentials: 'include',
                         });
                         await fetchCategoriesData();
                       }}

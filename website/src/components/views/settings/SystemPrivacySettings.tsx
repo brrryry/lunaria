@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   Shield,
   Database,
@@ -11,20 +11,81 @@ import {
   Loader2,
 } from 'lucide-react';
 import { usePreferences } from '@/context/PreferencesContext';
-import { API_BASE, getAuthHeaders } from '@/lib/api';
+import { apiFetchRaw } from '@/lib/apiClient';
+
+type NumericPrefKey =
+  | 'budgetStartDay'
+  | 'budgetWarningThreshold'
+  | 'recurringPriceHikeThreshold';
+
+const NUMERIC_BOUNDS: Record<NumericPrefKey, { min: number; max: number; fallback: number }> = {
+  budgetStartDay: { min: 1, max: 28, fallback: 1 },
+  budgetWarningThreshold: { min: 50, max: 95, fallback: 80 },
+  recurringPriceHikeThreshold: { min: 1, max: 50, fallback: 5 },
+};
 
 export const SystemPrivacySettings: React.FC = () => {
   const { preferences, updatePreferences } = usePreferences();
   const [isExporting, setIsExporting] = useState(false);
 
+  const [numericInputs, setNumericInputs] = useState<Record<NumericPrefKey, string>>({
+    budgetStartDay: String(preferences.budgetStartDay ?? 1),
+    budgetWarningThreshold: String(preferences.budgetWarningThreshold ?? 80),
+    recurringPriceHikeThreshold: String(preferences.recurringPriceHikeThreshold ?? 5),
+  });
+
+  const timersRef = useRef<Partial<Record<NumericPrefKey, ReturnType<typeof setTimeout>>>>({});
+
+  useEffect(() => {
+    setNumericInputs({
+      budgetStartDay: String(preferences.budgetStartDay ?? 1),
+      budgetWarningThreshold: String(preferences.budgetWarningThreshold ?? 80),
+      recurringPriceHikeThreshold: String(preferences.recurringPriceHikeThreshold ?? 5),
+    });
+  }, [
+    preferences.budgetStartDay,
+    preferences.budgetWarningThreshold,
+    preferences.recurringPriceHikeThreshold,
+  ]);
+
+  useEffect(() => {
+    const timers = timersRef.current;
+    return () => {
+      (Object.keys(timers) as NumericPrefKey[]).forEach((k) => {
+        if (timers[k]) clearTimeout(timers[k]);
+      });
+    };
+  }, []);
+
+  const commitNumericPref = useCallback(
+    (key: NumericPrefKey, raw: string) => {
+      if (timersRef.current[key]) {
+        clearTimeout(timersRef.current[key]);
+        delete timersRef.current[key];
+      }
+      const { min, max, fallback } = NUMERIC_BOUNDS[key];
+      const parsed = parseInt(raw, 10);
+      const clamped = Number.isNaN(parsed) ? fallback : Math.min(max, Math.max(min, parsed));
+      setNumericInputs((prev) => ({ ...prev, [key]: String(clamped) }));
+      void updatePreferences({ [key]: clamped });
+    },
+    [updatePreferences],
+  );
+
+  const handleNumericChange = (key: NumericPrefKey, raw: string) => {
+    setNumericInputs((prev) => ({ ...prev, [key]: raw }));
+    if (timersRef.current[key]) {
+      clearTimeout(timersRef.current[key]);
+    }
+    timersRef.current[key] = setTimeout(() => {
+      commitNumericPref(key, raw);
+    }, 400);
+  };
+
   const handleDownloadBackup = async () => {
     try {
       setIsExporting(true);
-      const res = await fetch(`${API_BASE}/auth/export`, {
-        headers: getAuthHeaders(false),
-        credentials: 'include',
-      });
-      if (!res.ok) return;
+      const res = await apiFetchRaw('/auth/export');
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -66,11 +127,9 @@ export const SystemPrivacySettings: React.FC = () => {
               type="number"
               min={1}
               max={28}
-              value={preferences.budgetStartDay ?? 1}
-              onChange={(e) => {
-                const v = Math.min(28, Math.max(1, parseInt(e.target.value, 10) || 1));
-                updatePreferences({ budgetStartDay: v });
-              }}
+              value={numericInputs.budgetStartDay}
+              onChange={(e) => handleNumericChange('budgetStartDay', e.target.value)}
+              onBlur={(e) => commitNumericPref('budgetStartDay', e.target.value)}
               className="w-full bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 dark:text-white"
             />
           </div>
@@ -84,11 +143,9 @@ export const SystemPrivacySettings: React.FC = () => {
               min={50}
               max={95}
               step={5}
-              value={preferences.budgetWarningThreshold ?? 80}
-              onChange={(e) => {
-                const v = Math.min(95, Math.max(50, parseInt(e.target.value, 10) || 80));
-                updatePreferences({ budgetWarningThreshold: v });
-              }}
+              value={numericInputs.budgetWarningThreshold}
+              onChange={(e) => handleNumericChange('budgetWarningThreshold', e.target.value)}
+              onBlur={(e) => commitNumericPref('budgetWarningThreshold', e.target.value)}
               className="w-full bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 dark:text-white"
             />
           </div>
@@ -101,11 +158,9 @@ export const SystemPrivacySettings: React.FC = () => {
               type="number"
               min={1}
               max={50}
-              value={preferences.recurringPriceHikeThreshold ?? 5}
-              onChange={(e) => {
-                const v = Math.min(50, Math.max(1, parseInt(e.target.value, 10) || 5));
-                updatePreferences({ recurringPriceHikeThreshold: v });
-              }}
+              value={numericInputs.recurringPriceHikeThreshold}
+              onChange={(e) => handleNumericChange('recurringPriceHikeThreshold', e.target.value)}
+              onBlur={(e) => commitNumericPref('recurringPriceHikeThreshold', e.target.value)}
               className="w-full bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 dark:text-white"
             />
           </div>

@@ -37,7 +37,21 @@ interface TransactionsViewProps {
 
 type DateFilterOption = 'all' | '7d' | '30d' | 'quarter' | 'year' | 'custom';
 
-import { API_BASE } from '@/lib/api';
+import { apiFetch } from '@/lib/apiClient';
+import { Money } from '@/components/ui/Money';
+import { ErrorBanner } from '@/components/ui/ErrorBanner';
+
+function isUnreviewedTransaction(tx: any): boolean {
+  const raw = (tx.category || '').trim().toLowerCase();
+  return (
+    !raw ||
+    raw === 'uncategorized' ||
+    raw === 'general' ||
+    raw === 'other' ||
+    raw === 'services' ||
+    raw === 'general_services'
+  );
+}
 
 export const TransactionsView: React.FC<TransactionsViewProps> = ({
   transactions = [],
@@ -80,31 +94,17 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
   const [categoriesList, setCategoriesList] = useState<Category[]>([]);
   const [selectedTxForCategory, setSelectedTxForCategory] = useState<any | null>(null);
   const [needsReviewOnly, setNeedsReviewOnly] = useState(false);
-
-  const getHeaders = () => {
-    const token =
-      typeof window !== 'undefined'
-        ? localStorage.getItem('lunaria_token')
-        : null;
-    return {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    };
-  };
+  const [error, setError] = useState<string | null>(null);
 
   // Fetch available categories from backend
   const fetchCategories = useCallback(async () => {
     try {
-      const res = await fetch(`${API_BASE}/categories`, {
-        headers: getHeaders(),
-        credentials: 'include',
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setCategoriesList(data || []);
-      }
+      setError(null);
+      const data = await apiFetch<Category[]>('/categories');
+      setCategoriesList(data || []);
     } catch (err) {
       console.warn('Could not fetch categories from backend:', err);
+      setError(err instanceof Error ? err.message : 'Failed to load categories');
     }
   }, []);
 
@@ -168,17 +168,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
   }, [transactions, categoriesList]);
 
   const unreviewedTransactions = useMemo(() => {
-    return transactions.filter((t) => {
-      const raw = (t.category || '').trim().toLowerCase();
-      return (
-        !raw ||
-        raw === 'uncategorized' ||
-        raw === 'general' ||
-        raw === 'other' ||
-        raw === 'services' ||
-        raw === 'general_services'
-      );
-    });
+    return transactions.filter(isUnreviewedTransaction);
   }, [transactions]);
 
   // Filter transactions by search, category, account, date range, and review status
@@ -203,13 +193,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
         (!dateRange.start || (tx.date && tx.date >= dateRange.start)) &&
         (!dateRange.end || (tx.date && tx.date <= dateRange.end));
 
-      const reviewMatch =
-        !needsReviewOnly ||
-        !tx.category ||
-        tx.category.toLowerCase() === 'uncategorized' ||
-        tx.category.toLowerCase() === 'general' ||
-        tx.category.toLowerCase() === 'other' ||
-        tx.category.toLowerCase() === 'services';
+      const reviewMatch = !needsReviewOnly || isUnreviewedTransaction(tx);
 
       return nameMatch && catMatch && accMatch && dateMatch && reviewMatch;
     });
@@ -237,24 +221,21 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
     if (!selectedTxForCategory) return;
 
     try {
-      const res = await fetch(
-        `${API_BASE}/transactions/${selectedTxForCategory.id}/category`,
-        {
-          method: 'PATCH',
-          headers: getHeaders(),
-          credentials: 'include',
-          body: JSON.stringify({
-            category: newCategory,
-            applyToAllMerchant,
-          }),
+      setError(null);
+      await apiFetch(`/transactions/${selectedTxForCategory.id}/category`, {
+        method: 'PATCH',
+        body: {
+          category: newCategory,
+          applyToAllMerchant,
         },
-      );
+      });
 
-      if (res.ok && onTransactionsUpdated) {
+      if (onTransactionsUpdated) {
         onTransactionsUpdated();
       }
     } catch (err) {
       console.error('Failed to update category:', err);
+      setError(err instanceof Error ? err.message : 'Failed to update category');
     }
   };
 
@@ -264,20 +245,16 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
     color: string,
   ): Promise<Category | null> => {
     try {
-      const res = await fetch(`${API_BASE}/categories`, {
+      setError(null);
+      const created = await apiFetch<Category>('/categories', {
         method: 'POST',
-        headers: getHeaders(),
-        credentials: 'include',
-        body: JSON.stringify({ name, group, color }),
+        body: { name, group, color },
       });
-
-      if (res.ok) {
-        const created: Category = await res.json();
-        setCategoriesList((prev) => [...prev, created]);
-        return created;
-      }
+      setCategoriesList((prev) => [...prev, created]);
+      return created;
     } catch (err) {
       console.error('Failed to create category:', err);
+      setError(err instanceof Error ? err.message : 'Failed to create category');
     }
     return null;
   };
@@ -329,13 +306,13 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
             <span className="text-slate-500 block text-[10px] font-semibold uppercase truncate">
               Outflow ({dateRange.label})
             </span>
-            <span className="font-bold text-slate-900 dark:text-slate-200 truncate block">${totalSpent.toFixed(2)}</span>
+            <Money amount={totalSpent} className="font-bold text-slate-900 dark:text-slate-200 truncate block" />
           </div>
           <div className="px-3 py-2 rounded-xl bg-slate-100/80 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 text-xs min-w-0">
             <span className="text-slate-500 block text-[10px] font-semibold uppercase truncate">
               Inflow ({dateRange.label})
             </span>
-            <span className="font-bold text-emerald-600 dark:text-emerald-400 truncate block">+${totalIncome.toFixed(2)}</span>
+            <Money amount={totalIncome} showSign className="font-bold text-emerald-600 dark:text-emerald-400 truncate block" />
           </div>
           <button
             type="button"
@@ -382,6 +359,9 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
           </button>
         </div>
       </div>
+
+      {/* Error Banner */}
+      {error && <ErrorBanner message={error} onRetry={fetchCategories} />}
 
       {/* Transactions to Review Widget */}
       <TransactionsReviewWidget
@@ -497,24 +477,24 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
 
         {/* Custom Date Pickers (Shown only when Custom Date Range is selected) */}
         {dateFilter === 'custom' && (
-          <div className="pt-2 border-t border-slate-800/80 flex flex-wrap items-center gap-3 text-xs animate-in fade-in duration-150 min-w-0">
-            <span className="text-slate-400 font-medium">Custom Range:</span>
+          <div className="pt-2 border-t border-slate-200 dark:border-slate-800/80 flex flex-wrap items-center gap-3 text-xs animate-in fade-in duration-150 min-w-0">
+            <span className="text-slate-600 dark:text-slate-400 font-medium">Custom Range:</span>
             <div className="flex items-center gap-2 min-w-0">
-              <label className="text-slate-500 text-[11px] shrink-0">From:</label>
+              <label className="text-slate-500 dark:text-slate-400 text-[11px] shrink-0">From:</label>
               <input
                 type="date"
                 value={customStartDate}
                 onChange={(e) => setCustomStartDate(e.target.value)}
-                className="bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1 text-slate-200 focus:outline-none focus:border-indigo-500 text-xs max-w-[140px]"
+                className="bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg px-2.5 py-1 text-slate-900 dark:text-slate-200 focus:outline-none focus:border-indigo-500 text-xs max-w-[140px]"
               />
             </div>
             <div className="flex items-center gap-2 min-w-0">
-              <label className="text-slate-500 text-[11px] shrink-0">To:</label>
+              <label className="text-slate-500 dark:text-slate-400 text-[11px] shrink-0">To:</label>
               <input
                 type="date"
                 value={customEndDate}
                 onChange={(e) => setCustomEndDate(e.target.value)}
-                className="bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1 text-slate-200 focus:outline-none focus:border-indigo-500 text-xs max-w-[140px]"
+                className="bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg px-2.5 py-1 text-slate-900 dark:text-slate-200 focus:outline-none focus:border-indigo-500 text-xs max-w-[140px]"
               />
             </div>
             {(customStartDate || customEndDate) && (
@@ -524,7 +504,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                   setCustomStartDate('');
                   setCustomEndDate('');
                 }}
-                className="text-[11px] text-slate-400 hover:text-white underline shrink-0"
+                className="text-[11px] text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white underline shrink-0 cursor-pointer"
               >
                 Clear Dates
               </button>
@@ -563,7 +543,6 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
               const rawAmount = Number(tx.amount) || 0;
               const isTransfer = isTransferOrCreditCardPayment(tx);
               const isIncome = rawAmount < 0 && !isTransfer;
-              const displayAmount = Math.abs(rawAmount).toFixed(2);
 
               return (
                 <div
@@ -608,9 +587,11 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                   <div className="text-right shrink-0 ml-2">
                     {isTransfer ? (
                       <div className="flex flex-col items-end">
-                        <span className="text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300">
-                          {rawAmount < 0 ? '+' : '-'}${displayAmount}
-                        </span>
+                        <Money
+                          amount={rawAmount < 0 ? Math.abs(rawAmount) : -Math.abs(rawAmount)}
+                          showSign
+                          className="text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300"
+                        />
                         <span className="text-[10px] text-indigo-600 dark:text-indigo-300 bg-indigo-500/15 border border-indigo-500/25 px-1.5 py-0.5 rounded font-medium mt-0.5">
                           Transfer
                         </span>
@@ -621,7 +602,10 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                           isIncome ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-900 dark:text-slate-200'
                         }`}
                       >
-                        {isIncome ? '+' : '-'}${displayAmount}
+                        <Money
+                          amount={isIncome ? Math.abs(rawAmount) : -Math.abs(rawAmount)}
+                          showSign
+                        />
                       </div>
                     )}
                     {tx.pending && (

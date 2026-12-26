@@ -3,6 +3,7 @@
 import React from 'react';
 import { Landmark, ArrowRight, ReceiptText, ArrowLeftRight } from 'lucide-react';
 import { isTransferOrCreditCardPayment, getTransactionDisplayCategory } from '@/lib/transactions';
+import { Money } from '@/components/ui/Money';
 
 interface RecentTransactionsWidgetProps {
   transactions?: any[];
@@ -67,13 +68,13 @@ export const RecentTransactionsWidget: React.FC<RecentTransactionsWidgetProps> =
             const rawAmount = Number(tx.amount) || 0;
             const isTransfer = isTransferOrCreditCardPayment(tx);
             const isIncome = rawAmount < 0 && !isTransfer;
-            const displayAmount = Math.abs(rawAmount).toFixed(2);
 
             return (
-              <div
+              <button
                 key={tx.id || tx.plaidTransactionId}
+                type="button"
                 onClick={onViewAll}
-                className="flex items-center justify-between p-2 rounded-xl hover:bg-slate-100/70 dark:hover:bg-slate-800/40 border border-transparent hover:border-slate-200 dark:hover:border-slate-800 transition-all cursor-pointer min-w-0 gap-2"
+                className="w-full text-left flex items-center justify-between p-2 rounded-xl hover:bg-slate-100/70 dark:hover:bg-slate-800/40 border border-transparent hover:border-slate-200 dark:hover:border-slate-800 transition-all cursor-pointer min-w-0 gap-2"
               >
                 <div className="flex items-center gap-2.5 min-w-0 flex-1">
                   <div
@@ -117,9 +118,7 @@ export const RecentTransactionsWidget: React.FC<RecentTransactionsWidgetProps> =
                         : 'text-slate-900 dark:text-slate-200'
                     }`}
                   >
-                    {isTransfer
-                      ? `${rawAmount < 0 ? '+' : '-'}$${displayAmount}`
-                      : `${isIncome ? '+' : '-'}$${displayAmount}`}
+                    <Money amount={-rawAmount} showSign />
                   </div>
                   <div className="text-[10px] text-slate-500 flex items-center justify-end gap-1">
                     {isTransfer && (
@@ -130,7 +129,7 @@ export const RecentTransactionsWidget: React.FC<RecentTransactionsWidgetProps> =
                     <span>{tx.date}</span>
                   </div>
                 </div>
-              </div>
+              </button>
             );
           })
         )}

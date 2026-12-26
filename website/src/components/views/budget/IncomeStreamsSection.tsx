@@ -8,7 +8,7 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import { CategoryBudgetEntry, Category } from '@lunaria/types';
-import { formatCurrency } from './utils';
+import { Money } from '@/components/ui/Money';
 
 export interface IncomeStreamsSectionProps {
   categories: CategoryBudgetEntry[];
@@ -38,9 +38,11 @@ export const IncomeStreamsSection: React.FC<IncomeStreamsSectionProps> = ({
   onBlurSave,
 }) => (
   <div className="glass-panel rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-800/80 shadow-sm">
-    <div
+    <button
+      type="button"
       onClick={onToggleCollapse}
-      className="flex items-center justify-between px-5 py-4 bg-slate-50/70 dark:bg-slate-900/60 border-b border-slate-200/80 dark:border-slate-800/80 cursor-pointer select-none"
+      aria-expanded={!isCollapsed}
+      className="w-full text-left flex items-center justify-between px-5 py-4 bg-slate-50/70 dark:bg-slate-900/60 border-b border-slate-200/80 dark:border-slate-800/80 cursor-pointer select-none"
     >
       <div className="flex items-center gap-3">
         <div className="w-8 h-8 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
@@ -65,9 +67,9 @@ export const IncomeStreamsSection: React.FC<IncomeStreamsSectionProps> = ({
             Received / Expected
           </span>
           <span className="text-sm font-extrabold font-mono text-emerald-600 dark:text-emerald-400">
-            ${formatCurrency(totalActualIncome)}
+            <Money amount={totalActualIncome} />
             <span className="text-slate-400 dark:text-slate-500 font-normal text-xs">
-              {' '}/ ${formatCurrency(totalBudgetedIncome)}
+              {' '}/ <Money amount={totalBudgetedIncome} />
             </span>
           </span>
         </div>
@@ -77,7 +79,7 @@ export const IncomeStreamsSection: React.FC<IncomeStreamsSectionProps> = ({
           <ChevronUp className="w-4 h-4 text-slate-400" />
         )}
       </div>
-    </div>
+    </button>
 
     {!isCollapsed && (
       <div className="divide-y divide-slate-100 dark:divide-slate-800/60">
@@ -121,7 +123,9 @@ export const IncomeStreamsSection: React.FC<IncomeStreamsSectionProps> = ({
                     <span className="text-[10px] text-slate-400 block truncate">
                       {meta?.group || 'Income'}
                       {(cat.threeMonthAvg || 0) > 0 && (
-                        <> · 3M avg ${cat.threeMonthAvg?.toLocaleString(undefined, { maximumFractionDigits: 0 })}</>
+                        <>
+                          {' '}· 3M avg <span className="privacy-amount">${cat.threeMonthAvg?.toLocaleString(undefined, { maximumFractionDigits: 0 })}</span>
+                        </>
                       )}
                     </span>
                   </div>
@@ -153,6 +157,11 @@ export const IncomeStreamsSection: React.FC<IncomeStreamsSectionProps> = ({
                         placeholder="0.00"
                         onChange={(e) => onBudgetChange(cat.category, 'income', e.target.value)}
                         onBlur={(e) => onBlurSave(cat.category, 'income', parseFloat(e.target.value) || 0)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.currentTarget.blur();
+                          }
+                        }}
                         className="w-28 bg-white dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 focus:border-emerald-500 rounded-xl py-1.5 pl-6 pr-2.5 text-right text-xs font-mono font-semibold text-slate-900 dark:text-white focus:outline-none transition-colors shadow-inner"
                       />
                     </div>
@@ -163,9 +172,10 @@ export const IncomeStreamsSection: React.FC<IncomeStreamsSectionProps> = ({
                     <span className="text-[9px] uppercase text-slate-400 font-semibold block sm:hidden">
                       Received
                     </span>
-                    <span className="text-xs font-mono font-semibold text-slate-700 dark:text-slate-300">
-                      ${formatCurrency(cat.actual)}
-                    </span>
+                    <Money
+                      amount={cat.actual}
+                      className="text-xs font-mono font-semibold text-slate-700 dark:text-slate-300"
+                    />
                   </div>
 
                   {/* Variance */}
@@ -173,13 +183,13 @@ export const IncomeStreamsSection: React.FC<IncomeStreamsSectionProps> = ({
                     <span className="text-[9px] uppercase text-slate-400 font-semibold block sm:hidden">
                       Diff
                     </span>
-                    <span
+                    <Money
+                      amount={diff}
+                      showSign
                       className={`text-xs font-mono font-bold ${
                         diff >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'
                       }`}
-                    >
-                      {diff >= 0 ? '+' : ''}${formatCurrency(diff)}
-                    </span>
+                    />
                   </div>
 
                   {/* Status Badge */}

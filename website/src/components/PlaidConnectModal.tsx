@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { usePlaidLink } from 'react-plaid-link';
 import {
   X,
@@ -52,7 +52,7 @@ interface PlaidConnectModalProps {
   updateItem?: UpdateItemInfo | null;
 }
 
-import { API_BASE } from '@/lib/api';
+import { API_BASE, ApiError, apiFetch } from '@/lib/apiClient';
 
 export const PlaidConnectModal: React.FC<PlaidConnectModalProps> = ({
   isOpen,
@@ -70,6 +70,8 @@ export const PlaidConnectModal: React.FC<PlaidConnectModalProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [duplicateInfo, setDuplicateInfo] = useState<DuplicateInfo | null>(null);
   const [churnInfo, setChurnInfo] = useState<ChurnLimitInfo | null>(null);
+  const linkTokenAbortRef = useRef<AbortController | null>(null);
+  const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     if (propUserId) {
@@ -77,42 +79,53 @@ export const PlaidConnectModal: React.FC<PlaidConnectModalProps> = ({
     }
   }, [propUserId]);
 
-  const getHeaders = () => {
-    const token =
-      typeof window !== 'undefined'
-        ? localStorage.getItem('lunaria_token')
-        : null;
-    return {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+  const clearCloseTimer = useCallback(() => {
+    if (closeTimerRef.current !== null) {
+      clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  }, []);
+
+  const scheduleClose = useCallback(
+    (delayMs: number) => {
+      clearCloseTimer();
+      closeTimerRef.current = setTimeout(() => {
+        closeTimerRef.current = null;
+        onClose();
+      }, delayMs);
+    },
+    [clearCloseTimer, onClose],
+  );
+
+  useEffect(() => {
+    return () => {
+      linkTokenAbortRef.current?.abort();
+      clearCloseTimer();
     };
-  };
+  }, [clearCloseTimer]);
 
   // Fetch real link token from backend
   const fetchLinkToken = useCallback(async () => {
+    linkTokenAbortRef.current?.abort();
+    const controller = new AbortController();
+    linkTokenAbortRef.current = controller;
+
     try {
       setIsLoadingToken(true);
       setErrorMsg(null);
       const effectiveUserId = propUserId || userId || undefined;
-      const url = updateItem
-        ? `${API_BASE}/plaid/create-update-link-token/${encodeURIComponent(updateItem.id)}`
-        : `${API_BASE}/plaid/create-link-token`;
+      const path = updateItem
+        ? `/plaid/create-update-link-token/${encodeURIComponent(updateItem.id)}`
+        : '/plaid/create-link-token';
 
-      const res = await fetch(url, {
+      const data = await apiFetch<{ linkToken?: string; userId?: string }>(path, {
         method: 'POST',
-        headers: getHeaders(),
-        credentials: 'include',
-        body: JSON.stringify({ userId: effectiveUserId }),
+        body: { userId: effectiveUserId },
+        signal: controller.signal,
       });
 
-      if (!res.ok) {
-        const errData = await res.json().catch(() => null);
-        throw new Error(
-          errData?.message || `Server returned ${res.status}: ${res.statusText}`,
-        );
-      }
+      if (controller.signal.aborted) return;
 
-      const data = await res.json();
       if (data.linkToken) {
         setLinkToken(data.linkToken);
         if (data.userId) setUserId(data.userId);
@@ -120,13 +133,18 @@ export const PlaidConnectModal: React.FC<PlaidConnectModalProps> = ({
         throw new Error('No link token in server response');
       }
     } catch (err: any) {
+      if (err?.name === 'AbortError' || controller.signal.aborted) {
+        return;
+      }
       console.error('Failed to create Plaid link token:', err);
       setErrorMsg(
         err.message ||
           'Failed to connect to backend API. Ensure the backend service is running.',
       );
     } finally {
-      setIsLoadingToken(false);
+      if (!controller.signal.aborted) {
+        setIsLoadingToken(false);
+      }
     }
   }, [propUserId, userId, updateItem]);
 
@@ -135,13 +153,17 @@ export const PlaidConnectModal: React.FC<PlaidConnectModalProps> = ({
       fetchLinkToken();
     }
     if (!isOpen) {
+      linkTokenAbortRef.current?.abort();
+      linkTokenAbortRef.current = null;
+      clearCloseTimer();
+      setIsLoadingToken(false);
       setExchangeSuccess(false);
       setErrorMsg(null);
       setDuplicateInfo(null);
       setChurnInfo(null);
       setLinkToken(null);
     }
-  }, [isOpen, linkToken, isLoadingToken, errorMsg, fetchLinkToken]);
+  }, [isOpen, linkToken, isLoadingToken, errorMsg, fetchLinkToken, clearCloseTimer]);
 
   // Plaid onSuccess callback
   const onSuccess = useCallback(
@@ -151,33 +173,22 @@ export const PlaidConnectModal: React.FC<PlaidConnectModalProps> = ({
         try {
           setIsExchanging(true);
           setErrorMsg(null);
-          const res = await fetch(
-            `${API_BASE}/plaid/update-mode-success/${encodeURIComponent(updateItem.id)}`,
+          await apiFetch(
+            `/plaid/update-mode-success/${encodeURIComponent(updateItem.id)}`,
             {
               method: 'POST',
-              headers: getHeaders(),
-              credentials: 'include',
-              body: JSON.stringify({
+              body: {
                 userId: propUserId || userId || undefined,
-              }),
+              },
             },
           );
-
-          if (!res.ok) {
-            const errData = await res.json().catch(() => null);
-            throw new Error(
-              errData?.message || 'Failed to finalize re-authentication on server',
-            );
-          }
 
           setExchangeSuccess(true);
           setIsExchanging(false);
           if (onConnected) {
             onConnected();
           }
-          setTimeout(() => {
-            onClose();
-          }, 1800);
+          scheduleClose(1800);
         } catch (err: any) {
           console.error('Error in Plaid update mode success callback:', err);
           setErrorMsg(err.message || 'Failed to finish bank update');
@@ -192,11 +203,9 @@ export const PlaidConnectModal: React.FC<PlaidConnectModalProps> = ({
         setErrorMsg(null);
         setDuplicateInfo(null);
 
-        const res = await fetch(`${API_BASE}/plaid/exchange-public-token`, {
+        await apiFetch('/plaid/exchange-public-token', {
           method: 'POST',
-          headers: getHeaders(),
-          credentials: 'include',
-          body: JSON.stringify({
+          body: {
             userId: propUserId || userId || undefined,
             publicToken,
             metadata: {
@@ -210,52 +219,9 @@ export const PlaidConnectModal: React.FC<PlaidConnectModalProps> = ({
                 subtype: acc.subtype,
               })),
             },
-          }),
+          },
         });
 
-        if (!res.ok) {
-          const errData = await res.json().catch(() => null);
-          if (
-            (res.status === 403 || res.status === 400 || res.status === 409) &&
-            errData?.code === 'INSTITUTION_CHURN_LIMIT_EXCEEDED'
-          ) {
-            setChurnInfo({
-              message:
-                errData.message ||
-                'This bank has been unlinked and re-added 3 times in the last 24 hours.',
-              institutionName:
-                errData.institutionName ||
-                metadata.institution?.name ||
-                'this bank',
-              retryAfterHours: errData.retryAfterHours || 24,
-            });
-            setIsExchanging(false);
-            return;
-          }
-
-          if (
-            res.status === 409 &&
-            (errData?.code === 'DUPLICATE_ITEM' || errData?.duplicateAccounts)
-          ) {
-            setDuplicateInfo({
-              message:
-                errData.message ||
-                'This financial institution or account is already linked.',
-              institutionName:
-                errData.institutionName ||
-                metadata.institution?.name ||
-                'Financial Institution',
-              duplicateAccounts: errData.duplicateAccounts || [],
-            });
-            setIsExchanging(false);
-            return;
-          }
-          throw new Error(
-            errData?.message || 'Failed to exchange token on backend',
-          );
-        }
-
-        const data = await res.json();
         setExchangeSuccess(true);
         setIsExchanging(false);
 
@@ -264,24 +230,65 @@ export const PlaidConnectModal: React.FC<PlaidConnectModalProps> = ({
           onConnected();
         }
 
-        setTimeout(() => {
-          onClose();
-        }, 1600);
+        scheduleClose(1600);
       } catch (err: any) {
+        if (err instanceof ApiError) {
+          const errData = err.details as any;
+          if (
+            (err.status === 403 || err.status === 400 || err.status === 409) &&
+            err.code === 'INSTITUTION_CHURN_LIMIT_EXCEEDED'
+          ) {
+            setChurnInfo({
+              message:
+                err.message ||
+                'This bank has been unlinked and re-added 3 times in the last 24 hours.',
+              institutionName:
+                errData?.institutionName ||
+                metadata.institution?.name ||
+                'this bank',
+              retryAfterHours: errData?.retryAfterHours || 24,
+            });
+            setIsExchanging(false);
+            return;
+          }
+
+          if (
+            err.status === 409 &&
+            (err.code === 'DUPLICATE_ITEM' || errData?.duplicateAccounts)
+          ) {
+            setDuplicateInfo({
+              message:
+                err.message ||
+                'This financial institution or account is already linked.',
+              institutionName:
+                errData?.institutionName ||
+                metadata.institution?.name ||
+                'Financial Institution',
+              duplicateAccounts: errData?.duplicateAccounts || [],
+            });
+            setIsExchanging(false);
+            return;
+          }
+        }
         console.error('Error exchanging public token:', err);
         setErrorMsg(err.message || 'Failed to sync account');
         setIsExchanging(false);
       }
     },
-    [userId, propUserId, onConnected, onClose],
+    [userId, propUserId, updateItem, onConnected, scheduleClose],
   );
 
   const { open, ready } = usePlaidLink({
     token: linkToken,
     onSuccess,
-    onExit: (error, metadata) => {
+    onExit: (error) => {
       if (error) {
         console.warn('Plaid Link exited with error:', error);
+        setErrorMsg(
+          error.display_message ||
+            error.error_message ||
+            'Plaid Link exited with an error. Please try again.',
+        );
       }
     },
   });
@@ -525,8 +532,13 @@ export const PlaidConnectModal: React.FC<PlaidConnectModalProps> = ({
 
         {/* Footer */}
         <div className="px-6 py-4 bg-slate-50 dark:bg-slate-950/60 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between text-xs text-slate-500">
-          <span>Target: {API_BASE.replace('/api', '')}</span>
+          {API_BASE !== '/api' ? (
+            <span>Target: {API_BASE.replace('/api', '')}</span>
+          ) : (
+            <span />
+          )}
           <button
+            type="button"
             onClick={onClose}
             className="px-3 py-1.5 rounded-lg text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200 dark:hover:bg-slate-800 transition-colors font-medium cursor-pointer"
           >

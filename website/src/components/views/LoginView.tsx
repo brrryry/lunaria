@@ -1,24 +1,43 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { User } from '@lunaria/types';
+import { API_BASE } from '@/lib/apiClient';
+import { USER_STORAGE_KEYS, writeRawStorage } from '@/lib/storage';
+
+const OAUTH_ERROR_MESSAGES: Record<string, string> = {
+  oauth_failed: 'Google sign-in failed. Please try again.',
+  access_denied: 'Sign-in was cancelled. Please grant access to continue.',
+  session_expired: 'Your session has expired. Please sign in again.',
+  invalid_state: 'Sign-in verification expired or was invalid. Please try again.',
+  unauthorized_email: 'This email address is not authorized to access Lunaria.',
+};
 
 interface LoginViewProps {
   onSuccess?: (token: string, user: User) => void;
 }
 
 export const LoginView: React.FC<LoginViewProps> = () => {
-  const [error] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [emailConsent, setEmailConsent] = useState<boolean>(true);
 
-  const apiUrl = process.env.NEXT_PUBLIC_API_URL || '/api';
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const errorCode = new URLSearchParams(window.location.search).get('error');
+    if (errorCode) {
+      setError(
+        OAUTH_ERROR_MESSAGES[errorCode] || 'Unable to sign in. Please try again.',
+      );
+    }
+  }, []);
 
   const handleGoogleLogin = () => {
     // Store user's explicit email consent choice in localStorage
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('lunaria_email_consent', emailConsent ? 'true' : 'false');
-    }
-    const base = apiUrl.replace(/\/+$/, '');
+    writeRawStorage(
+      USER_STORAGE_KEYS.emailConsent,
+      emailConsent ? 'true' : 'false',
+    );
+    const base = API_BASE.replace(/\/+$/, '');
     window.location.href = `${base}/auth/google`;
   };
 

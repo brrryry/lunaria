@@ -48,6 +48,7 @@ const nextConfig = {
     const csp = [
       "default-src 'self'",
       scriptSrc,
+      "worker-src 'self'",
       "style-src 'self' 'unsafe-inline'",
       "img-src 'self' data: https://lh3.googleusercontent.com https://plaid-merchant-logos.plaid.com https://plaid-counterparty-logos.plaid.com",
       "font-src 'self' data:",

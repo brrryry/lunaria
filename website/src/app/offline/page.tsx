@@ -1,5 +1,3 @@
-'use client';
-
 import React from 'react';
 import { WifiOff, RefreshCw } from 'lucide-react';
 
@@ -20,14 +18,19 @@ export default function OfflinePage() {
             budgets, and transactions.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => window.location.reload()}
+        <a
+          href="/"
           className="inline-flex items-center justify-center gap-2 w-full py-2.5 px-4 rounded-xl text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-500 transition-colors cursor-pointer"
         >
           <RefreshCw className="w-4 h-4" />
           <span>Retry Connection</span>
-        </button>
+        </a>
+        <script
+          dangerouslySetInnerHTML={{
+            __html:
+              "window.addEventListener('online', function(){ window.location.replace('/'); });",
+          }}
+        />
       </div>
     </div>
   );

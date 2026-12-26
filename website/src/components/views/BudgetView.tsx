@@ -1,8 +1,10 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Loader2 } from 'lucide-react';
 import { MonthlyBudgetSummary, Category } from '@lunaria/types';
+import { ApiError, apiFetch } from '@/lib/apiClient';
+import { ErrorBanner } from '@/components/ui/ErrorBanner';
 import {
   BudgetEntryInput,
   ExpenseFilter,
@@ -10,14 +12,12 @@ import {
   SectionOrder,
 } from './budget/types';
 import {
-  API_BASE,
   applyOptimisticBudgetChange,
   computeExpenseCounts,
   exportBudgetCsv,
   filterAndSortExpenses,
   filterIncomeCategories,
   formatMonthLabel,
-  getBudgetAuthHeaders,
   getMonthPacingPercent,
   stepMonth,
 } from './budget/utils';
@@ -47,6 +47,11 @@ export const BudgetView: React.FC<BudgetViewProps> = ({ onSelectCategory }) => {
   const [isCopying, setIsCopying] = useState<boolean>(false);
   const [isSmartSettingUp, setIsSmartSettingUp] = useState<boolean>(false);
   const [inspectingCategory, setInspectingCategory] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const pendingEditsRef = useRef<Map<string, BudgetEntryInput>>(new Map());
+  const selectedMonthRef = useRef(selectedMonth);
+  selectedMonthRef.current = selectedMonth;
 
   // Filter & UI state
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -66,13 +71,45 @@ export const BudgetView: React.FC<BudgetViewProps> = ({ onSelectCategory }) => {
   // New category modal/input state
   const [isAddingCategory, setIsAddingCategory] = useState<boolean>(false);
   const [adjustFutureMonths, setAdjustFutureMonths] = useState<boolean>(true);
+  const adjustFutureMonthsRef = useRef(adjustFutureMonths);
+  adjustFutureMonthsRef.current = adjustFutureMonths;
 
   const formattedMonth = useMemo(() => formatMonthLabel(selectedMonth), [selectedMonth]);
   const monthPacingPercent = useMemo(() => getMonthPacingPercent(selectedMonth), [selectedMonth]);
 
-  const handlePrevMonth = () => setSelectedMonth((m) => stepMonth(m, -1));
-  const handleNextMonth = () => setSelectedMonth((m) => stepMonth(m, 1));
-  const handleCurrentMonth = () => setSelectedMonth(new Date().toISOString().substring(0, 7));
+  const flushPendingEdits = useCallback(() => {
+    if (pendingEditsRef.current.size === 0) return;
+    const entries = Array.from(pendingEditsRef.current.values());
+    pendingEditsRef.current.clear();
+    void apiFetch('/budget', {
+      method: 'PUT',
+      body: {
+        month: selectedMonthRef.current,
+        entries,
+        adjustFuture: adjustFutureMonthsRef.current,
+      },
+      keepalive: true,
+    }).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      flushPendingEdits();
+    };
+  }, [flushPendingEdits]);
+
+  const handlePrevMonth = () => {
+    flushPendingEdits();
+    setSelectedMonth((m) => stepMonth(m, -1));
+  };
+  const handleNextMonth = () => {
+    flushPendingEdits();
+    setSelectedMonth((m) => stepMonth(m, 1));
+  };
+  const handleCurrentMonth = () => {
+    flushPendingEdits();
+    setSelectedMonth(new Date().toISOString().substring(0, 7));
+  };
 
   const toggleSectionOrder = () => {
     setSectionOrder((prev) => {
@@ -89,15 +126,9 @@ export const BudgetView: React.FC<BudgetViewProps> = ({ onSelectCategory }) => {
 
   const fetchCategoriesMeta = useCallback(async () => {
     try {
-      const res = await fetch(`${API_BASE}/categories`, {
-        headers: getBudgetAuthHeaders(),
-        credentials: 'include',
-      });
-      if (res.ok) {
-        const data = await res.json();
-        if (Array.isArray(data)) {
-          setUserCategories(data);
-        }
+      const data = await apiFetch<Category[]>('/categories');
+      if (Array.isArray(data)) {
+        setUserCategories(data);
       }
     } catch {
       // Non-fatal
@@ -107,16 +138,18 @@ export const BudgetView: React.FC<BudgetViewProps> = ({ onSelectCategory }) => {
   const fetchMonthlyBudget = useCallback(async (month: string) => {
     try {
       setIsLoading(true);
-      const res = await fetch(`${API_BASE}/budget?month=${month}`, {
-        headers: getBudgetAuthHeaders(),
-        credentials: 'include',
-      });
-      if (res.ok) {
-        const data: MonthlyBudgetSummary = await res.json();
-        setBudgetData(data);
-      }
+      setError(null);
+      const data = await apiFetch<MonthlyBudgetSummary>(
+        `/budget?month=${encodeURIComponent(month)}`,
+      );
+      setBudgetData(data);
     } catch (err) {
       console.error('Failed to load monthly budget:', err);
+      const message =
+        err instanceof ApiError || err instanceof Error
+          ? err.message
+          : 'Failed to load monthly budget.';
+      setError(message);
     } finally {
       setIsLoading(false);
     }
@@ -151,27 +184,28 @@ export const BudgetView: React.FC<BudgetViewProps> = ({ onSelectCategory }) => {
   ) => {
     try {
       setIsSaving(true);
+      setError(null);
       setSaveStatus('Saving...');
-      const res = await fetch(`${API_BASE}/budget`, {
+      const updated = await apiFetch<MonthlyBudgetSummary>('/budget', {
         method: 'PUT',
-        headers: getBudgetAuthHeaders(),
-        credentials: 'include',
-        body: JSON.stringify({
+        body: {
           month: selectedMonth,
           entries: entriesToSave,
           adjustFuture,
-        }),
+        },
       });
 
-      if (res.ok) {
-        const updated: MonthlyBudgetSummary = await res.json();
-        setBudgetData(updated);
-        setSaveStatus(adjustFuture ? 'Saved & synced future months' : 'Saved');
-        setTimeout(() => setSaveStatus(null), 2500);
-      }
+      setBudgetData(updated);
+      setSaveStatus(adjustFuture ? 'Saved & synced future months' : 'Saved');
+      setTimeout(() => setSaveStatus(null), 2500);
     } catch (err) {
       console.error('Failed to save budget:', err);
       setSaveStatus('Error saving');
+      setError(
+        err instanceof ApiError || err instanceof Error
+          ? err.message
+          : 'Failed to save budget changes.',
+      );
     } finally {
       setIsSaving(false);
     }
@@ -182,6 +216,12 @@ export const BudgetView: React.FC<BudgetViewProps> = ({ onSelectCategory }) => {
     type: 'income' | 'expense',
     rawVal: string,
   ) => {
+    const numVal = Math.max(0, parseFloat(rawVal) || 0);
+    pendingEditsRef.current.set(`${type}:${categoryName}`, {
+      category: categoryName,
+      type,
+      budgetedAmount: numVal,
+    });
     setBudgetData((prev) => applyOptimisticBudgetChange(prev, categoryName, type, rawVal));
   };
 
@@ -190,29 +230,34 @@ export const BudgetView: React.FC<BudgetViewProps> = ({ onSelectCategory }) => {
     type: 'income' | 'expense',
     value: number,
   ) => {
-    saveBudgetEntries([{ category: categoryName, type, budgetedAmount: value }]);
+    pendingEditsRef.current.delete(`${type}:${categoryName}`);
+    saveBudgetEntries(
+      [{ category: categoryName, type, budgetedAmount: value }],
+      adjustFutureMonths,
+    );
   };
 
   const handleSmartSetup = async () => {
     try {
       setIsSmartSettingUp(true);
-      const res = await fetch(`${API_BASE}/budget/smart-setup`, {
+      setError(null);
+      const data = await apiFetch<MonthlyBudgetSummary>('/budget/smart-setup', {
         method: 'POST',
-        headers: getBudgetAuthHeaders(),
-        credentials: 'include',
-        body: JSON.stringify({
+        body: {
           month: selectedMonth,
           adjustFuture: adjustFutureMonths,
-        }),
+        },
       });
-      if (res.ok) {
-        const data = await res.json();
-        setBudgetData(data);
-        setSaveStatus('Smart Setup applied from recurring + 3M averages');
-        setTimeout(() => setSaveStatus(null), 3000);
-      }
+      setBudgetData(data);
+      setSaveStatus('Smart Setup applied from recurring + 3M averages');
+      setTimeout(() => setSaveStatus(null), 3000);
     } catch (err) {
       console.error('Failed to run Smart Setup:', err);
+      setError(
+        err instanceof ApiError || err instanceof Error
+          ? err.message
+          : 'Failed to run Smart Setup.',
+      );
     } finally {
       setIsSmartSettingUp(false);
     }
@@ -235,20 +280,21 @@ export const BudgetView: React.FC<BudgetViewProps> = ({ onSelectCategory }) => {
   const handleCopyPrevious = async () => {
     try {
       setIsCopying(true);
-      const res = await fetch(`${API_BASE}/budget/copy-previous`, {
+      setError(null);
+      const data = await apiFetch<MonthlyBudgetSummary>('/budget/copy-previous', {
         method: 'POST',
-        headers: getBudgetAuthHeaders(),
-        credentials: 'include',
-        body: JSON.stringify({ month: selectedMonth }),
+        body: { month: selectedMonth },
       });
-      if (res.ok) {
-        const data = await res.json();
-        setBudgetData(data);
-        setSaveStatus('Copied from previous month');
-        setTimeout(() => setSaveStatus(null), 2500);
-      }
+      setBudgetData(data);
+      setSaveStatus('Copied from previous month');
+      setTimeout(() => setSaveStatus(null), 2500);
     } catch (err) {
       console.error('Failed to copy previous budget:', err);
+      setError(
+        err instanceof ApiError || err instanceof Error
+          ? err.message
+          : 'Failed to copy previous month budget.',
+      );
     } finally {
       setIsCopying(false);
     }
@@ -261,15 +307,13 @@ export const BudgetView: React.FC<BudgetViewProps> = ({ onSelectCategory }) => {
     );
     if (!exists) {
       try {
-        await fetch(`${API_BASE}/categories`, {
+        await apiFetch('/categories', {
           method: 'POST',
-          headers: getBudgetAuthHeaders(),
-          credentials: 'include',
-          body: JSON.stringify({
+          body: {
             name,
             group: type === 'income' ? 'Income' : 'Custom Categories',
             color: type === 'income' ? '#10b981' : '#6366f1',
-          }),
+          },
         });
         fetchCategoriesMeta();
       } catch {
@@ -372,12 +416,22 @@ export const BudgetView: React.FC<BudgetViewProps> = ({ onSelectCategory }) => {
         />
       )}
 
+      {error && (
+        <ErrorBanner
+          message={error}
+          onRetry={() => {
+            setError(null);
+            fetchMonthlyBudget(selectedMonth);
+          }}
+        />
+      )}
+
       {isLoading && !budgetData ? (
         <div className="glass-panel rounded-2xl p-12 text-center">
           <Loader2 className="w-8 h-8 text-purple-400 animate-spin mx-auto mb-3" />
           <p className="text-xs text-slate-400">Loading {formattedMonth} budget targets...</p>
         </div>
-      ) : (
+      ) : !budgetData ? null : (
         <div className={`space-y-6 transition-opacity duration-150 ${isLoading ? 'opacity-80' : 'opacity-100'}`}>
           {sectionOrder.map((section) =>
             section === 'income' ? (

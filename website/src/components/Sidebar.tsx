@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { Overlay } from '@/components/ui/Overlay';
 import {
   LayoutDashboard,
   ReceiptText,
@@ -53,7 +54,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   };
 
   const content = (
-    <div className="flex flex-col h-full p-4">
+    <div className="flex flex-col h-full p-4 pt-[calc(1rem+env(safe-area-inset-top))] pb-[calc(1rem+env(safe-area-inset-bottom))]">
       {/* Brand */}
       <div className="flex items-center justify-between px-3 py-4 mb-4">
         <div className="flex items-center gap-3">
@@ -136,18 +137,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
       </aside>
 
       {/* Responsive Off-Canvas Sidebar for Narrow Windows */}
-      {isOpen && (
-        <div className="fixed inset-0 z-50 md:hidden flex">
-          <div
-            className="fixed inset-0 bg-black/75 backdrop-blur-sm transition-opacity"
-            onClick={onClose}
-            aria-hidden="true"
-          />
-          <aside className="relative w-72 max-w-[85vw] bg-white dark:bg-[#0c0f17] border-r border-slate-200 dark:border-slate-800 shadow-2xl h-full z-10 animate-in slide-in-from-left duration-200 transition-colors duration-150">
-            {content}
-          </aside>
-        </div>
-      )}
+      <Overlay
+        open={isOpen}
+        onClose={onClose || (() => {})}
+        variant="drawer-left"
+        ariaLabel="Navigation menu"
+        maxWidthClass="w-72 max-w-[85vw]"
+        zIndexClass="z-50 md:hidden"
+        backdropClassName="bg-black/75"
+        panelClassName="bg-white dark:bg-[#0c0f17] border-r border-slate-200 dark:border-slate-800 shadow-2xl animate-in slide-in-from-left duration-200 transition-colors duration-150"
+      >
+        <aside className="h-full">{content}</aside>
+      </Overlay>
     </>
   );
 };

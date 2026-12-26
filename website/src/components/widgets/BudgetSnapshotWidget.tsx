@@ -1,28 +1,48 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Target, AlertCircle, CheckCircle2, Loader2 } from 'lucide-react';
 import type { MonthlyBudgetSummary } from '@lunaria/types';
 
-import { API_BASE } from '@/lib/api';
+import { apiFetch } from '@/lib/apiClient';
+import { Money } from '@/components/ui/Money';
+import { ErrorBanner } from '@/components/ui/ErrorBanner';
 
-export const BudgetSnapshotWidget: React.FC = () => {
+interface BudgetSnapshotWidgetProps {
+  onNavigate?: (tab: string) => void;
+}
+
+export const BudgetSnapshotWidget: React.FC<BudgetSnapshotWidgetProps> = ({
+  onNavigate,
+}) => {
   const [budget, setBudget] = useState<MonthlyBudgetSummary | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [reloadCount, setReloadCount] = useState(0);
+
+  const handleRetry = useCallback(() => {
+    setReloadCount((c) => c + 1);
+  }, []);
 
   useEffect(() => {
     let active = true;
     const currentMonth = new Date().toISOString().substring(0, 7);
     const load = async () => {
+      setLoading(true);
+      setError(null);
       try {
-        const res = await fetch(`${API_BASE}/budget?month=${currentMonth}`, {
-          credentials: 'include',
-        });
-        if (res.ok && active) {
-          setBudget(await res.json());
+        const data = await apiFetch<MonthlyBudgetSummary>(
+          `/budget?month=${currentMonth}`,
+        );
+        if (active) {
+          setBudget(data);
         }
-      } catch {
-        // Non-blocking
+      } catch (err) {
+        if (active) {
+          setError(
+            err instanceof Error ? err.message : 'Failed to load budget snapshot.',
+          );
+        }
       } finally {
         if (active) setLoading(false);
       }
@@ -31,7 +51,7 @@ export const BudgetSnapshotWidget: React.FC = () => {
     return () => {
       active = false;
     };
-  }, []);
+  }, [reloadCount]);
 
   const topCategories = (budget?.expenseCategories || [])
     .filter((c) => c.budgeted > 0 || c.actual > 0)
@@ -43,24 +63,38 @@ export const BudgetSnapshotWidget: React.FC = () => {
   const totalPct = totalBudgeted > 0 ? Math.min(100, Math.round((totalActual / totalBudgeted) * 100)) : 0;
   const isOver = totalBudgeted > 0 && totalActual > totalBudgeted;
 
+  const headerContent = (
+    <div className="flex items-center gap-2.5 text-left">
+      <div className="w-8 h-8 rounded-xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-500 dark:text-indigo-400 flex items-center justify-center">
+        <Target className="w-4 h-4" />
+      </div>
+      <div>
+        <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+          Budget Snapshot
+        </h3>
+        <p className="text-[11px] text-slate-500 dark:text-slate-400">
+          This month&apos;s envelope pacing
+        </p>
+      </div>
+    </div>
+  );
+
   return (
     <div className="glass-panel rounded-2xl p-5 flex flex-col justify-between h-full">
       <div className="flex items-center justify-between mb-4">
-        <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-500 dark:text-indigo-400 flex items-center justify-center">
-            <Target className="w-4 h-4" />
-          </div>
-          <div>
-            <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-              Budget Snapshot
-            </h3>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400">
-              This month&apos;s envelope pacing
-            </p>
-          </div>
-        </div>
+        {onNavigate ? (
+          <button
+            type="button"
+            onClick={() => onNavigate('budget')}
+            className="cursor-pointer hover:opacity-85 transition-opacity rounded-xl"
+          >
+            {headerContent}
+          </button>
+        ) : (
+          headerContent
+        )}
 
-        {!loading && budget && (
+        {!loading && !error && budget && (
           <span
             className={`text-[10px] font-bold px-2.5 py-1 rounded-full border flex items-center gap-1 ${
               isOver
@@ -78,10 +112,24 @@ export const BudgetSnapshotWidget: React.FC = () => {
         <div className="flex-1 flex items-center justify-center py-8">
           <Loader2 className="w-5 h-5 text-indigo-500 animate-spin" />
         </div>
-      ) : !budget || topCategories.length === 0 ? (
-        <div className="flex-1 flex items-center justify-center py-8 text-xs text-slate-500 text-center">
-          No budget targets set for this month yet. Click to configure envelopes.
+      ) : error ? (
+        <div className="flex-1 flex items-center justify-center py-4">
+          <ErrorBanner message={error} onRetry={handleRetry} className="w-full" />
         </div>
+      ) : !budget || topCategories.length === 0 ? (
+        onNavigate ? (
+          <button
+            type="button"
+            onClick={() => onNavigate('budget')}
+            className="flex-1 flex items-center justify-center py-8 text-xs text-slate-500 hover:text-indigo-600 dark:hover:text-indigo-400 text-center cursor-pointer transition-colors"
+          >
+            No budget targets set for this month yet. Click to configure envelopes.
+          </button>
+        ) : (
+          <div className="flex-1 flex items-center justify-center py-8 text-xs text-slate-500 text-center">
+            No budget targets set for this month yet. Click to configure envelopes.
+          </div>
+        )
       ) : (
         <div className="space-y-3 flex-1">
           <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800/70 flex items-center justify-between">
@@ -89,17 +137,19 @@ export const BudgetSnapshotWidget: React.FC = () => {
               <span className="text-[10px] uppercase font-bold text-slate-400 block">
                 Month Spent
               </span>
-              <span className="text-base font-extrabold font-mono text-slate-900 dark:text-white">
-                ${totalActual.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-              </span>
+              <Money
+                amount={totalActual}
+                className="text-base font-extrabold font-mono text-slate-900 dark:text-white"
+              />
             </div>
             <div className="text-right">
               <span className="text-[10px] uppercase font-bold text-slate-400 block">
                 Budgeted
               </span>
-              <span className="text-sm font-bold font-mono text-slate-600 dark:text-slate-300">
-                ${totalBudgeted.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-              </span>
+              <Money
+                amount={totalBudgeted}
+                className="text-sm font-bold font-mono text-slate-600 dark:text-slate-300"
+              />
             </div>
           </div>
 
@@ -119,9 +169,11 @@ export const BudgetSnapshotWidget: React.FC = () => {
                       {cat.category}
                     </span>
                     <span className="font-mono text-[11px] text-slate-600 dark:text-slate-400 shrink-0">
-                      ${cat.actual.toLocaleString(undefined, { maximumFractionDigits: 0 })}
+                      <Money amount={cat.actual} />
                       {cat.budgeted > 0 && (
-                        <> / ${cat.budgeted.toLocaleString(undefined, { maximumFractionDigits: 0 })}</>
+                        <>
+                          {' '}/ <Money amount={cat.budgeted} />
+                        </>
                       )}
                     </span>
                   </div>

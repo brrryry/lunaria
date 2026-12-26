@@ -134,8 +134,12 @@ html[data-gradient="lunaria"], [data-gradient="lunaria"] {
   --card-hover-border: rgba(203, 109, 230, 0.35);
   --brand-active-bg: rgba(203, 109, 230, 0.14);
   --brand-active-border: rgba(203, 109, 230, 0.32);
-  --brand-active-text: #cb6de6;
+  --brand-active-text: #9333ea;
   --logo-filter: none;
+}
+
+.dark[data-gradient="lunaria"], .dark [data-gradient="lunaria"] {
+  --brand-active-text: #e5b4f2;
 }
 
 /* 2. Theme: Emerald Aurora */

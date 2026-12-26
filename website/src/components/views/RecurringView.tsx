@@ -39,7 +39,9 @@ interface RecurringViewProps {
   accounts?: any[];
 }
 
-import { API_BASE } from '@/lib/api';
+import { apiFetch } from '@/lib/apiClient';
+import { Money } from '@/components/ui/Money';
+import { ErrorBanner } from '@/components/ui/ErrorBanner';
 
 const FREQUENCY_LABELS: Record<RecurringFrequency, string> = {
   WEEKLY: 'Weekly',
@@ -72,34 +74,20 @@ export const RecurringView: React.FC<RecurringViewProps> = () => {
   const [editFrequency, setEditFrequency] = useState<RecurringFrequency>('MONTHLY');
   const [editAmount, setEditAmount] = useState<string>('');
   const [isSavingOverride, setIsSavingOverride] = useState<boolean>(false);
-
-  const getHeaders = () => {
-    const token =
-      typeof window !== 'undefined'
-        ? localStorage.getItem('lunaria_token')
-        : null;
-    return {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    };
-  };
+  const [error, setError] = useState<string | null>(null);
 
   const fetchRecurring = useCallback(async (showLoading = true, forceRefresh = false) => {
     try {
+      setError(null);
       if (showLoading) setIsLoading(true);
       const url = forceRefresh
-        ? `${API_BASE}/plaid/recurring?refresh=true`
-        : `${API_BASE}/plaid/recurring`;
-      const res = await fetch(url, {
-        headers: getHeaders(),
-        credentials: 'include',
-      });
-      if (res.ok) {
-        const json: RecurringTransactionsResponse = await res.json();
-        setData(json);
-      }
+        ? '/plaid/recurring?refresh=true'
+        : '/plaid/recurring';
+      const json = await apiFetch<RecurringTransactionsResponse>(url);
+      setData(json);
     } catch (err) {
       console.error('Failed to fetch recurring transactions', err);
+      setError(err instanceof Error ? err.message : 'Failed to load recurring transactions');
     } finally {
       setIsLoading(false);
       setIsSyncing(false);
@@ -115,13 +103,12 @@ export const RecurringView: React.FC<RecurringViewProps> = () => {
 
   const handleSaveOverride = async (stream: RecurringStreamItem) => {
     try {
+      setError(null);
       setIsSavingOverride(true);
       const parsedAmount = parseFloat(editAmount);
-      const res = await fetch(`${API_BASE}/plaid/recurring/override`, {
+      await apiFetch('/plaid/recurring/override', {
         method: 'PUT',
-        headers: getHeaders(),
-        credentials: 'include',
-        body: JSON.stringify({
+        body: {
           streamId: stream.id,
           merchantName: stream.merchantName || stream.description,
           category: editCategory.trim() || undefined,
@@ -131,18 +118,17 @@ export const RecurringView: React.FC<RecurringViewProps> = () => {
               ? parsedAmount
               : undefined,
           confirmed: true,
-        }),
+        },
       });
-      if (res.ok) {
-        setEditingStreamId(null);
-        setToastMessage({
-          text: `Saved recurring settings for "${stream.merchantName || stream.description}".`,
-          type: 'success',
-        });
-        await fetchRecurring(false);
-      }
+      setEditingStreamId(null);
+      setToastMessage({
+        text: `Saved recurring settings for "${stream.merchantName || stream.description}".`,
+        type: 'success',
+      });
+      await fetchRecurring(false);
     } catch (err) {
       console.error('Failed to save recurring override:', err);
+      setError(err instanceof Error ? err.message : 'Failed to save recurring override');
     } finally {
       setIsSavingOverride(false);
     }
@@ -159,31 +145,29 @@ export const RecurringView: React.FC<RecurringViewProps> = () => {
     if (!amt || amt <= 0) return;
 
     try {
+      setError(null);
       setIsSubmittingManual(true);
-      const res = await fetch(`${API_BASE}/plaid/recurring/manual`, {
+      await apiFetch('/plaid/recurring/manual', {
         method: 'POST',
-        headers: getHeaders(),
-        credentials: 'include',
-        body: JSON.stringify({
+        body: {
           flowType: manualFlowType,
           merchantName: manualName.trim(),
           category: manualCategory.trim() || undefined,
           frequency: manualFrequency,
           amount: amt,
           lastDate: manualLastDate || undefined,
-        }),
+        },
       });
-      if (res.ok) {
-        setManualName('');
-        setManualAmount('');
-        setManualCategory('');
-        setIsAddingManual(false);
-        setToastMessage({ text: `Added manual recurring item "${manualName.trim()}".`, type: 'success' });
-        setTimeout(() => setToastMessage(null), 3000);
-        await fetchRecurring(false);
-      }
+      setManualName('');
+      setManualAmount('');
+      setManualCategory('');
+      setIsAddingManual(false);
+      setToastMessage({ text: `Added manual recurring item "${manualName.trim()}".`, type: 'success' });
+      setTimeout(() => setToastMessage(null), 3000);
+      await fetchRecurring(false);
     } catch (err) {
       console.error('Failed to add manual recurring item:', err);
+      setError(err instanceof Error ? err.message : 'Failed to add manual recurring item');
     } finally {
       setIsSubmittingManual(false);
     }
@@ -191,18 +175,16 @@ export const RecurringView: React.FC<RecurringViewProps> = () => {
 
   const handleDeleteManual = async (stream: RecurringStreamItem) => {
     try {
-      const res = await fetch(`${API_BASE}/plaid/recurring/manual/${encodeURIComponent(stream.id)}`, {
+      setError(null);
+      await apiFetch(`/plaid/recurring/manual/${encodeURIComponent(stream.id)}`, {
         method: 'DELETE',
-        headers: getHeaders(),
-        credentials: 'include',
       });
-      if (res.ok) {
-        setToastMessage({ text: `Deleted "${stream.merchantName || stream.description}".`, type: 'info' });
-        setTimeout(() => setToastMessage(null), 3000);
-        await fetchRecurring(false);
-      }
+      setToastMessage({ text: `Deleted "${stream.merchantName || stream.description}".`, type: 'info' });
+      setTimeout(() => setToastMessage(null), 3000);
+      await fetchRecurring(false);
     } catch (err) {
       console.error('Failed to delete manual recurring item:', err);
+      setError(err instanceof Error ? err.message : 'Failed to delete manual recurring item');
     }
   };
 
@@ -233,17 +215,17 @@ export const RecurringView: React.FC<RecurringViewProps> = () => {
     });
 
     try {
-      await fetch(`${API_BASE}/plaid/recurring/dismiss`, {
+      setError(null);
+      await apiFetch('/plaid/recurring/dismiss', {
         method: 'POST',
-        headers: getHeaders(),
-        credentials: 'include',
-        body: JSON.stringify({
+        body: {
           streamId: stream.id,
           merchantName: stream.merchantName || stream.description,
-        }),
+        },
       });
     } catch (err) {
       console.error('Failed to dismiss recurring stream', err);
+      setError(err instanceof Error ? err.message : 'Failed to dismiss recurring stream');
       // Re-fetch to rollback if needed
       fetchRecurring(false);
     }
@@ -272,18 +254,18 @@ export const RecurringView: React.FC<RecurringViewProps> = () => {
     });
 
     try {
-      await fetch(`${API_BASE}/plaid/recurring/restore`, {
+      setError(null);
+      await apiFetch('/plaid/recurring/restore', {
         method: 'POST',
-        headers: getHeaders(),
-        credentials: 'include',
-        body: JSON.stringify({
+        body: {
           streamId: stream.id,
-        }),
+        },
       });
       // Refresh summary
       fetchRecurring(false);
     } catch (err) {
       console.error('Failed to restore recurring stream', err);
+      setError(err instanceof Error ? err.message : 'Failed to restore recurring stream');
       fetchRecurring(false);
     }
   };
@@ -446,6 +428,8 @@ export const RecurringView: React.FC<RecurringViewProps> = () => {
         </div>
       </div>
 
+      {error && <ErrorBanner message={error} onRetry={() => fetchRecurring(true)} />}
+
       {/* Add Manual Recurring Item Form */}
       {isAddingManual && (
         <form
@@ -563,10 +547,7 @@ export const RecurringView: React.FC<RecurringViewProps> = () => {
             </div>
           </div>
           <div className="text-2xl font-extrabold text-slate-900 dark:text-white mt-2">
-            ${(data?.summary?.totalMonthlyOutflow || 0).toLocaleString(undefined, {
-              minimumFractionDigits: 2,
-              maximumFractionDigits: 2,
-            })}
+            <Money amount={data?.summary?.totalMonthlyOutflow || 0} />
           </div>
           <p className="text-[11px] text-slate-500 mt-1">
             {data?.summary?.activeSubscriptionsCount || 0} active recurring outflows
@@ -584,10 +565,7 @@ export const RecurringView: React.FC<RecurringViewProps> = () => {
             </div>
           </div>
           <div className="text-2xl font-extrabold text-emerald-600 dark:text-emerald-400 mt-2">
-            ${(data?.summary?.totalMonthlyInflow || 0).toLocaleString(undefined, {
-              minimumFractionDigits: 2,
-              maximumFractionDigits: 2,
-            })}
+            <Money amount={data?.summary?.totalMonthlyInflow || 0} />
           </div>
           <p className="text-[11px] text-slate-500 mt-1">
             {data?.summary?.activeInflowStreamsCount || 0} regular income streams
@@ -617,11 +595,7 @@ export const RecurringView: React.FC<RecurringViewProps> = () => {
                 : 'text-rose-600 dark:text-rose-400'
             }`}
           >
-            {(data?.summary?.netMonthlyBurn || 0) >= 0 ? '+' : '-'}$
-            {Math.abs(data?.summary?.netMonthlyBurn || 0).toLocaleString(undefined, {
-              minimumFractionDigits: 2,
-              maximumFractionDigits: 2,
-            })}
+            <Money amount={data?.summary?.netMonthlyBurn || 0} showSign />
           </div>
           <p className="text-[11px] text-slate-500 mt-1">
             {(data?.summary?.netMonthlyBurn || 0) >= 0
@@ -641,16 +615,10 @@ export const RecurringView: React.FC<RecurringViewProps> = () => {
             </div>
           </div>
           <div className="text-2xl font-extrabold text-amber-600 dark:text-amber-300 mt-2">
-            ${(data?.summary?.upcoming7DaysOutflow || 0).toLocaleString(undefined, {
-              minimumFractionDigits: 2,
-              maximumFractionDigits: 2,
-            })}
+            <Money amount={data?.summary?.upcoming7DaysOutflow || 0} />
           </div>
           <p className="text-[11px] text-slate-500 mt-1">
-            ${(data?.summary?.upcoming30DaysOutflow || 0).toLocaleString(undefined, {
-              minimumFractionDigits: 2,
-              maximumFractionDigits: 2,
-            })}{' '}
+            <Money amount={data?.summary?.upcoming30DaysOutflow || 0} />{' '}
             due in next 30 days
           </p>
         </div>
@@ -699,9 +667,7 @@ export const RecurringView: React.FC<RecurringViewProps> = () => {
                 </div>
                 <div className="flex items-baseline justify-between">
                   <span className="text-[10px] text-slate-500">{bill.nextExpectedDate}</span>
-                  <span className="text-xs font-extrabold font-mono text-slate-900 dark:text-white">
-                    ${bill.lastAmount.toFixed(2)}
-                  </span>
+                  <Money amount={bill.lastAmount} className="text-xs font-extrabold font-mono text-slate-900 dark:text-white" />
                 </div>
               </div>
             ))}
@@ -714,11 +680,11 @@ export const RecurringView: React.FC<RecurringViewProps> = () => {
         {/* Navigation Tabs + Search Bar */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200 dark:border-slate-800">
           {/* Tabs */}
-          <div className="flex items-center p-1 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+          <div className="flex flex-wrap items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 max-w-full overflow-x-auto">
             <button
               type="button"
               onClick={() => setActiveTab('outflows')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 shrink-0 ${
                 activeTab === 'outflows'
                   ? 'bg-rose-500/15 text-rose-600 dark:text-rose-300 border border-rose-500/30'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
@@ -734,7 +700,7 @@ export const RecurringView: React.FC<RecurringViewProps> = () => {
             <button
               type="button"
               onClick={() => setActiveTab('inflows')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 shrink-0 ${
                 activeTab === 'inflows'
                   ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 border border-emerald-500/30'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
@@ -750,7 +716,7 @@ export const RecurringView: React.FC<RecurringViewProps> = () => {
             <button
               type="button"
               onClick={() => setActiveTab('dismissed')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 shrink-0 ${
                 activeTab === 'dismissed'
                   ? 'bg-indigo-600 text-white shadow-sm'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
@@ -921,17 +887,14 @@ export const RecurringView: React.FC<RecurringViewProps> = () => {
                   <div className="flex items-center justify-between sm:justify-end gap-2.5 shrink-0 pl-14 sm:pl-0">
                     <div className="text-right mr-1">
                       <div className="text-base font-extrabold text-slate-900 dark:text-white">
-                        ${stream.lastAmount.toLocaleString(undefined, {
-                          minimumFractionDigits: 2,
-                          maximumFractionDigits: 2,
-                        })}
+                        <Money amount={stream.lastAmount} />
                         <span className="text-[10px] font-semibold text-slate-400 ml-1">
                           /{FREQUENCY_LABELS[stream.frequency]?.toLowerCase() || 'mo'}
                         </span>
                       </div>
                       {isDifferentFromMonthly && (
                         <div className="text-[10px] text-slate-500 font-medium">
-                          ~${monthlyEquivalent.toFixed(2)}/mo
+                          ~<Money amount={monthlyEquivalent} />/mo
                         </div>
                       )}
                     </div>

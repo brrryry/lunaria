@@ -489,7 +489,7 @@ async function cmdLaunch(flags) {
     };
     console.log('[launch] Pushing Drizzle schema to isolated database...');
     runPnpmSync(
-      ['--filter', '@lunaria/db', 'exec', 'drizzle-kit', 'push', '--force', `--url=${state.databaseUrl}`],
+      ['--filter', '@lunaria/db', 'exec', 'drizzle-kit', 'push', '--force', '--dialect=postgresql', '--schema=./src/schema/index.ts', `--url=${state.databaseUrl}`],
       { cwd: REPO_ROOT, env: isolatedDbEnv },
       'drizzle-kit push',
     );

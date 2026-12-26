@@ -108,10 +108,11 @@ export const TransactionsReviewWidget: React.FC<TransactionsReviewWidgetProps> =
           const amount = Number(tx.amount) || 0;
 
           return (
-            <div
+            <button
               key={tx.id}
+              type="button"
               onClick={() => onSelectTransactionToCategorize(tx)}
-              className="p-3 rounded-xl bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 hover:border-amber-500/50 hover:bg-amber-50/40 dark:hover:bg-slate-850 cursor-pointer transition-all flex items-center justify-between gap-3 group min-w-0 shadow-xs dark:shadow-none"
+              className="w-full text-left p-3 rounded-xl bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 hover:border-amber-500/50 hover:bg-amber-50/40 dark:hover:bg-slate-850 cursor-pointer transition-all flex items-center justify-between gap-3 group min-w-0 shadow-xs dark:shadow-none"
             >
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2">
@@ -135,7 +136,7 @@ export const TransactionsReviewWidget: React.FC<TransactionsReviewWidgetProps> =
                   <span>Assign</span>
                 </div>
               </div>
-            </div>
+            </button>
           );
         })}
       </div>

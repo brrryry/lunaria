@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   TrendingUp,
   ShieldCheck,
@@ -16,13 +16,14 @@ import {
   Clock,
 } from 'lucide-react';
 import { InvestmentGraphWidget } from '../widgets/InvestmentGraphWidget';
+import { apiFetch } from '@/lib/apiClient';
+import { Money } from '@/components/ui/Money';
+import { ErrorBanner } from '@/components/ui/ErrorBanner';
 
 interface InvestmentsViewProps {
   accounts?: any[];
   onOpenPlaid?: () => void;
 }
-
-import { API_BASE } from '@/lib/api';
 
 export const InvestmentsView: React.FC<InvestmentsViewProps> = ({
   accounts = [],
@@ -32,6 +33,7 @@ export const InvestmentsView: React.FC<InvestmentsViewProps> = ({
   const [isLoadingHoldings, setIsLoadingHoldings] = useState<boolean>(true);
   const [activity, setActivity] = useState<any[]>([]);
   const [isLoadingActivity, setIsLoadingActivity] = useState<boolean>(true);
+  const [error, setError] = useState<string | null>(null);
 
   // Only include tracked investment accounts
   const investAccounts = useMemo(
@@ -50,49 +52,30 @@ export const InvestmentsView: React.FC<InvestmentsViewProps> = ({
 
   const hasInvestments = investAccounts.length > 0;
 
-  useEffect(() => {
-    async function fetchHoldings() {
-      try {
-        setIsLoadingHoldings(true);
-        const token =
-          typeof window !== 'undefined'
-            ? localStorage.getItem('lunaria_token')
-            : null;
-        const [hRes, aRes] = await Promise.all([
-          fetch(`${API_BASE}/stocks/holdings`, {
-            credentials: 'include',
-            headers: {
-              'Content-Type': 'application/json',
-              ...(token ? { Authorization: `Bearer ${token}` } : {}),
-            },
-          }),
-          fetch(`${API_BASE}/stocks/activity?limit=30`, {
-            credentials: 'include',
-            headers: {
-              'Content-Type': 'application/json',
-              ...(token ? { Authorization: `Bearer ${token}` } : {}),
-            },
-          }),
-        ]);
+  const fetchHoldings = useCallback(async () => {
+    try {
+      setError(null);
+      setIsLoadingHoldings(true);
+      setIsLoadingActivity(true);
+      const [hData, aData] = await Promise.all([
+        apiFetch<any[]>('/stocks/holdings'),
+        apiFetch<any[]>('/stocks/activity?limit=30'),
+      ]);
 
-        if (hRes.ok) {
-          const hData = await hRes.json();
-          setHoldings(hData || []);
-        }
-        if (aRes.ok) {
-          const aData = await aRes.json();
-          setActivity(aData || []);
-        }
-      } catch (err) {
-        console.warn('Failed to load investment data:', err);
-      } finally {
-        setIsLoadingHoldings(false);
-        setIsLoadingActivity(false);
-      }
+      setHoldings(hData || []);
+      setActivity(aData || []);
+    } catch (err) {
+      console.warn('Failed to load investment data:', err);
+      setError(err instanceof Error ? err.message : 'Failed to load investment data');
+    } finally {
+      setIsLoadingHoldings(false);
+      setIsLoadingActivity(false);
     }
+  }, []);
 
+  useEffect(() => {
     fetchHoldings();
-  }, [accounts]);
+  }, [fetchHoldings, accounts]);
 
   const { totalCostBasis, totalGain, totalGainPercent } = useMemo(() => {
     let basisSum = 0;
@@ -121,12 +104,14 @@ export const InvestmentsView: React.FC<InvestmentsViewProps> = ({
       {/* View Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <p className="text-xs text-slate-500 dark:text-slate-400">
-          {hasInvestments
-            ? `Tracking ${investAccounts.length} investment account${investAccounts.length === 1 ? '' : 's'} totaling $${totalInvestments.toLocaleString(undefined, {
-                minimumFractionDigits: 2,
-                maximumFractionDigits: 2,
-              })}`
-            : 'No investment or brokerage accounts connected yet'}
+          {hasInvestments ? (
+            <>
+              Tracking {investAccounts.length} investment account{investAccounts.length === 1 ? '' : 's'} totaling{' '}
+              <Money amount={totalInvestments} />
+            </>
+          ) : (
+            'No investment or brokerage accounts connected yet'
+          )}
         </p>
 
         <button
@@ -138,6 +123,8 @@ export const InvestmentsView: React.FC<InvestmentsViewProps> = ({
         </button>
       </div>
 
+      {error && <ErrorBanner message={error} onRetry={fetchHoldings} />}
+
       {/* Summary KPI Cards */}
       {hasInvestments && (
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
@@ -146,7 +133,7 @@ export const InvestmentsView: React.FC<InvestmentsViewProps> = ({
               Total Portfolio Value
             </span>
             <div className="text-2xl font-extrabold text-slate-900 dark:text-white">
-              ${totalInvestments.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              <Money amount={totalInvestments} />
             </div>
             <div className="text-xs text-slate-500">Live aggregated market value</div>
           </div>
@@ -156,7 +143,7 @@ export const InvestmentsView: React.FC<InvestmentsViewProps> = ({
               Total Cost Basis
             </span>
             <div className="text-2xl font-extrabold text-slate-800 dark:text-slate-200">
-              ${totalCostBasis > 0 ? totalCostBasis.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '—'}
+              {totalCostBasis > 0 ? <Money amount={totalCostBasis} /> : '—'}
             </div>
             <div className="text-xs text-slate-500">Total dollars invested</div>
           </div>
@@ -167,7 +154,7 @@ export const InvestmentsView: React.FC<InvestmentsViewProps> = ({
             </span>
             <div className="flex items-center gap-2">
               <span className={`text-2xl font-extrabold ${totalGain >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>
-                {totalGain >= 0 ? '+' : ''}${Math.abs(totalGain).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                <Money amount={totalGain} showSign />
               </span>
               {totalCostBasis > 0 && (
                 <span className={`text-xs font-bold px-2 py-0.5 rounded-full border ${
@@ -204,9 +191,15 @@ export const InvestmentsView: React.FC<InvestmentsViewProps> = ({
               </span>
             </div>
 
-            {holdings.length === 0 ? (
+            {isLoadingHoldings ? (
               <div className="text-xs text-slate-500 dark:text-slate-400 py-6 text-center">
                 Syncing live stock and fund positions...
+              </div>
+            ) : holdings.length === 0 ? (
+              <div className="text-xs text-slate-500 dark:text-slate-400 py-6 text-center">
+                {error
+                  ? 'Unable to load portfolio holdings right now.'
+                  : 'No stock or fund positions synced yet.'}
               </div>
             ) : (
               <div className="overflow-x-auto w-full max-w-full">
@@ -251,15 +244,17 @@ export const InvestmentsView: React.FC<InvestmentsViewProps> = ({
 
                           <td className="py-3.5 pr-4 text-right">
                             <div className="text-slate-800 dark:text-slate-200 font-semibold">{quantity.toFixed(3)} shares</div>
-                            <div className="text-[10px] text-slate-500">@ ${price.toFixed(2)}</div>
+                            <div className="text-[10px] text-slate-500">
+                              @ <Money amount={price} />
+                            </div>
                           </td>
 
                           <td className="py-3.5 pr-4 text-right text-slate-500 dark:text-slate-400 font-medium">
-                            {basis != null ? `$${basis.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '—'}
+                            {basis != null ? <Money amount={basis} /> : '—'}
                           </td>
 
                           <td className="py-3.5 pr-4 text-right font-bold text-slate-900 dark:text-slate-100">
-                            ${value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                            <Money amount={value} />
                           </td>
 
                           <td className="py-3.5 text-right">
@@ -276,7 +271,7 @@ export const InvestmentsView: React.FC<InvestmentsViewProps> = ({
                                 </span>
                                 {gainAmount != null && (
                                   <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
-                                    {gainAmount >= 0 ? '+' : ''}${Math.abs(gainAmount).toFixed(2)}
+                                    <Money amount={gainAmount} showSign />
                                   </div>
                                 )}
                               </div>
@@ -312,7 +307,7 @@ export const InvestmentsView: React.FC<InvestmentsViewProps> = ({
                     <div key={h.id}>
                       <div className="flex justify-between text-xs mb-1">
                         <span className="text-slate-700 dark:text-slate-300 font-semibold">{h.tickerSymbol} <span className="text-slate-500 font-normal">({h.accountName})</span></span>
-                        <span className="font-bold text-slate-900 dark:text-white">{pct}% <span className="text-slate-500 dark:text-slate-400 font-normal">(${val.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })})</span></span>
+                        <span className="font-bold text-slate-900 dark:text-white">{pct}% <span className="text-slate-500 dark:text-slate-400 font-normal">(<Money amount={val} />)</span></span>
                       </div>
                       <div className="h-2 w-full bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden">
                         <div
@@ -357,7 +352,7 @@ export const InvestmentsView: React.FC<InvestmentsViewProps> = ({
 
                       <div className="text-right">
                         <div className="font-extrabold text-sm text-slate-900 dark:text-white">
-                          ${balance.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          <Money amount={balance} />
                         </div>
                         <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/20">
                           Active
@@ -450,7 +445,7 @@ export const InvestmentsView: React.FC<InvestmentsViewProps> = ({
                             </td>
                             <td className="py-3 text-right text-slate-500 dark:text-slate-400 font-mono">
                               {Number(tx.price) > 0
-                                ? `$${Number(tx.price).toFixed(2)}`
+                                ? <Money amount={Number(tx.price)} />
                                 : '—'}
                             </td>
                             <td
@@ -462,10 +457,7 @@ export const InvestmentsView: React.FC<InvestmentsViewProps> = ({
                                   : 'text-slate-700 dark:text-slate-300'
                               }`}
                             >
-                              ${Math.abs(Number(tx.amount)).toLocaleString(undefined, {
-                                minimumFractionDigits: 2,
-                                maximumFractionDigits: 2,
-                              })}
+                              <Money amount={Math.abs(Number(tx.amount))} />
                             </td>
                           </tr>
                         );

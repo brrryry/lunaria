@@ -1,5 +1,3 @@
-export { API_BASE } from '@/lib/api';
-
 export const PRESET_COLORS = [
   '#6366f1', // Indigo
   '#38bdf8', // Sky
@@ -120,14 +118,3 @@ export const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferences = {
   budgetExceededEmail: true,
   budgetExceededPush: true,
 };
-
-export function getAuthHeaders(): Record<string, string> {
-  const token =
-    typeof window !== 'undefined'
-      ? localStorage.getItem('lunaria_token')
-      : null;
-  return {
-    'Content-Type': 'application/json',
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
-  };
-}

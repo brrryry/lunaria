@@ -11,7 +11,10 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import type { BudgetEnvelopeTransaction, Category } from '@lunaria/types';
-import { API_BASE, formatCurrency, getBudgetAuthHeaders } from './utils';
+import { ApiError, apiFetch } from '@/lib/apiClient';
+import { Overlay } from '@/components/ui/Overlay';
+import { Money } from '@/components/ui/Money';
+import { ErrorBanner } from '@/components/ui/ErrorBanner';
 
 export interface EnvelopeTransactionsDrawerProps {
   category: string;
@@ -35,23 +38,23 @@ export const EnvelopeTransactionsDrawer: React.FC<EnvelopeTransactionsDrawerProp
   const [items, setItems] = useState<BudgetEnvelopeTransaction[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   const loadTransactions = useCallback(async () => {
     try {
       setLoading(true);
-      const res = await fetch(
-        `${API_BASE}/budget/transactions?month=${encodeURIComponent(month)}&category=${encodeURIComponent(category)}`,
-        {
-          headers: getBudgetAuthHeaders(),
-          credentials: 'include',
-        },
+      setError(null);
+      const data = await apiFetch<BudgetEnvelopeTransaction[]>(
+        `/budget/transactions?month=${encodeURIComponent(month)}&category=${encodeURIComponent(category)}`,
       );
-      if (res.ok) {
-        const data = await res.json();
-        setItems(Array.isArray(data) ? data : []);
-      }
+      setItems(Array.isArray(data) ? data : []);
     } catch (err) {
       console.error('Failed to load envelope transactions:', err);
+      setError(
+        err instanceof ApiError || err instanceof Error
+          ? err.message
+          : 'Failed to load envelope transactions.',
+      );
     } finally {
       setLoading(false);
     }
@@ -64,23 +67,25 @@ export const EnvelopeTransactionsDrawer: React.FC<EnvelopeTransactionsDrawerProp
   const handleToggleExclude = async (tx: BudgetEnvelopeTransaction) => {
     try {
       setBusyId(tx.id);
+      setError(null);
       const nextVal = !tx.excludeFromBudget;
-      const res = await fetch(`${API_BASE}/budget/transactions/${tx.id}/exclude`, {
+      await apiFetch(`/budget/transactions/${tx.id}/exclude`, {
         method: 'PATCH',
-        headers: getBudgetAuthHeaders(),
-        credentials: 'include',
-        body: JSON.stringify({ excludeFromBudget: nextVal }),
+        body: { excludeFromBudget: nextVal },
       });
-      if (res.ok) {
-        setItems((prev) =>
-          prev.map((item) =>
-            item.id === tx.id ? { ...item, excludeFromBudget: nextVal } : item,
-          ),
-        );
-        onChanged();
-      }
+      setItems((prev) =>
+        prev.map((item) =>
+          item.id === tx.id ? { ...item, excludeFromBudget: nextVal } : item,
+        ),
+      );
+      onChanged();
     } catch (err) {
       console.error('Failed to toggle transaction budget exclusion:', err);
+      setError(
+        err instanceof ApiError || err instanceof Error
+          ? err.message
+          : 'Failed to update transaction exclusion.',
+      );
     } finally {
       setBusyId(null);
     }
@@ -90,18 +95,20 @@ export const EnvelopeTransactionsDrawer: React.FC<EnvelopeTransactionsDrawerProp
     if (!newCategory || newCategory === tx.category) return;
     try {
       setBusyId(tx.id);
-      const res = await fetch(`${API_BASE}/transactions/${tx.id}/category`, {
+      setError(null);
+      await apiFetch(`/transactions/${tx.id}/category`, {
         method: 'PATCH',
-        headers: getBudgetAuthHeaders(),
-        credentials: 'include',
-        body: JSON.stringify({ category: newCategory }),
+        body: { category: newCategory },
       });
-      if (res.ok) {
-        setItems((prev) => prev.filter((item) => item.id !== tx.id));
-        onChanged();
-      }
+      setItems((prev) => prev.filter((item) => item.id !== tx.id));
+      onChanged();
     } catch (err) {
       console.error('Failed to recategorize transaction:', err);
+      setError(
+        err instanceof ApiError || err instanceof Error
+          ? err.message
+          : 'Failed to recategorize transaction.',
+      );
     } finally {
       setBusyId(null);
     }
@@ -114,57 +121,66 @@ export const EnvelopeTransactionsDrawer: React.FC<EnvelopeTransactionsDrawerProp
   const pendingCount = items.filter((i) => i.pending).length;
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex justify-end bg-slate-950/50 backdrop-blur-sm animate-in fade-in duration-150"
-      onClick={onClose}
+    <Overlay
+      open={true}
+      onClose={onClose}
+      variant="drawer-right"
+      maxWidthClass="max-w-lg"
+      titleId="envelope-drawer-title"
+      panelClassName="bg-white dark:bg-slate-950 border-l border-slate-200 dark:border-slate-800 flex flex-col shadow-2xl"
     >
-      <div
-        className="w-full max-w-lg bg-white dark:bg-slate-950 border-l border-slate-200 dark:border-slate-800 h-full flex flex-col shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Header */}
-        <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <Receipt className="w-4 h-4 text-indigo-500 shrink-0" />
-              <h3 className="text-sm font-extrabold text-slate-900 dark:text-white truncate">
-                {category}
-              </h3>
-            </div>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-              {formattedMonth} · ${formatCurrency(includedTotal)} counted
-              {pendingCount > 0 ? ` · ${pendingCount} pending` : ''}
-              {excludedCount > 0 ? ` · ${excludedCount} excluded` : ''}
-            </p>
+      {/* Header */}
+      <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <Receipt className="w-4 h-4 text-indigo-500 shrink-0" />
+            <h3
+              id="envelope-drawer-title"
+              className="text-sm font-extrabold text-slate-900 dark:text-white truncate"
+            >
+              {category}
+            </h3>
           </div>
-          <div className="flex items-center gap-1.5">
-            {onOpenFullTransactions && (
-              <button
-                type="button"
-                onClick={() => {
-                  onClose();
-                  onOpenFullTransactions(category, month);
-                }}
-                className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:text-indigo-600 dark:hover:text-indigo-400 inline-flex items-center gap-1 cursor-pointer"
-                title="Open in Transactions view"
-              >
-                <span>All</span>
-                <ExternalLink className="w-3 h-3" />
-              </button>
-            )}
+          <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+            {formattedMonth} · <Money amount={includedTotal} /> counted
+            {pendingCount > 0 ? ` · ${pendingCount} pending` : ''}
+            {excludedCount > 0 ? ` · ${excludedCount} excluded` : ''}
+          </p>
+        </div>
+        <div className="flex items-center gap-1.5">
+          {onOpenFullTransactions && (
             <button
               type="button"
-              onClick={onClose}
-              className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-              aria-label="Close drawer"
+              onClick={() => {
+                onClose();
+                onOpenFullTransactions(category, month);
+              }}
+              className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:text-indigo-600 dark:hover:text-indigo-400 inline-flex items-center gap-1 cursor-pointer"
+              title="Open in Transactions view"
             >
-              <X className="w-4 h-4" />
+              <span>All</span>
+              <ExternalLink className="w-3 h-3" />
             </button>
-          </div>
+          )}
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+            aria-label="Close drawer"
+          >
+            <X className="w-4 h-4" />
+          </button>
         </div>
+      </div>
 
-        {/* Body */}
-        <div className="flex-1 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800/70">
+      {error && (
+        <div className="px-5 pt-3">
+          <ErrorBanner message={error} onRetry={loadTransactions} />
+        </div>
+      )}
+
+      {/* Body */}
+      <div className="flex-1 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800/70">
           {loading ? (
             <div className="py-16 flex flex-col items-center justify-center text-slate-400">
               <Loader2 className="w-6 h-6 animate-spin text-indigo-500 mb-2" />
@@ -215,15 +231,14 @@ export const EnvelopeTransactionsDrawer: React.FC<EnvelopeTransactionsDrawerProp
                         {tx.accountName ? ` · ${tx.accountName}` : ''}
                       </div>
                     </div>
-                    <span
+                    <Money
+                      amount={Math.abs(tx.amount)}
                       className={`text-xs font-mono font-extrabold shrink-0 ${
                         tx.excludeFromBudget
                           ? 'line-through text-slate-400'
                           : 'text-slate-900 dark:text-white'
                       }`}
-                    >
-                      ${formatCurrency(Math.abs(tx.amount))}
-                    </span>
+                    />
                   </div>
 
                   {/* Quick Actions: Recategorize & Exclude from Budget */}
@@ -277,8 +292,7 @@ export const EnvelopeTransactionsDrawer: React.FC<EnvelopeTransactionsDrawerProp
               );
             })
           )}
-        </div>
       </div>
-    </div>
+    </Overlay>
   );
 };

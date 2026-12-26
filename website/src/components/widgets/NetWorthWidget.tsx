@@ -11,7 +11,9 @@ import {
   Calendar,
 } from 'lucide-react';
 
-import { API_BASE } from '@/lib/api';
+import { apiFetch } from '@/lib/apiClient';
+import { Money } from '@/components/ui/Money';
+import { useChartPointer } from '@/hooks/useChartPointer';
 
 interface NetWorthWidgetProps {
   accounts?: any[];
@@ -46,28 +48,13 @@ export const NetWorthWidget: React.FC<NetWorthWidgetProps> = ({
     y: number;
   } | null>(null);
 
-  const getHeaders = () => {
-    const token =
-      typeof window !== 'undefined'
-        ? localStorage.getItem('lunaria_token')
-        : null;
-    return {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    };
-  };
-
   const fetchNetWorth = useCallback(async (tf: Timeframe) => {
     try {
       setIsLoading(true);
-      const res = await fetch(`${API_BASE}/stocks/net-worth?timeframe=${tf}`, {
-        headers: getHeaders(),
-        credentials: 'include',
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setNetWorthData(data);
-      }
+      const data = await apiFetch<NetWorthData>(
+        `/stocks/net-worth?timeframe=${tf}`,
+      );
+      setNetWorthData(data);
     } catch (err) {
       console.warn('Failed to load net worth history:', err);
     } finally {
@@ -207,22 +194,21 @@ const formatAxisMetric = (val: number): string => {
   const changePercent = netWorthData?.changePercent ?? 0;
   const isPositive = changeAmount >= 0;
 
-  const handleMouseMove = (e: React.MouseEvent<SVGSVGElement>) => {
-    if (!svgGeometry || !svgGeometry.coords.length) return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    const mouseX = ((e.clientX - rect.left) / rect.width) * svgGeometry.width;
-
-    let closest = svgGeometry.coords[0];
-    let minDiff = Math.abs(closest.x - mouseX);
-    for (let i = 1; i < svgGeometry.coords.length; i++) {
-      const diff = Math.abs(svgGeometry.coords[i].x - mouseX);
-      if (diff < minDiff) {
-        minDiff = diff;
-        closest = svgGeometry.coords[i];
+  const handleChartIndexChange = useCallback(
+    (idx: number | null) => {
+      if (idx === null || !svgGeometry) {
+        setHoveredPoint(null);
+        return;
       }
-    }
-    setHoveredPoint(closest);
-  };
+      setHoveredPoint(svgGeometry.coords[idx] ?? null);
+    },
+    [svgGeometry],
+  );
+
+  const { pointerHandlers, touchStyle } = useChartPointer({
+    pointCount: svgGeometry?.coords.length ?? 0,
+    onIndexChange: handleChartIndexChange,
+  });
 
   return (
     <div className="glass-panel glass-panel-hover rounded-2xl p-4 sm:p-6 flex flex-col justify-between h-full relative overflow-hidden">
@@ -295,12 +281,7 @@ const formatAxisMetric = (val: number): string => {
               ) : (
                 <ArrowDownRight className="w-3.5 h-3.5" />
               )}
-              {isPositive ? '+' : '-'}$
-              {Math.abs(changeAmount).toLocaleString(undefined, {
-                minimumFractionDigits: 2,
-                maximumFractionDigits: 2,
-              })}{' '}
-              {selectedTimeframe}
+              <Money amount={changeAmount} showSign /> {selectedTimeframe}
             </span>
           )}
         </div>
@@ -338,8 +319,8 @@ const formatAxisMetric = (val: number): string => {
                 viewBox={`0 0 ${svgGeometry.width} ${svgGeometry.height}`}
                 className="w-full h-full overflow-visible"
                 preserveAspectRatio="none"
-                onMouseMove={handleMouseMove}
-                onMouseLeave={() => setHoveredPoint(null)}
+                style={touchStyle}
+                {...pointerHandlers}
               >
                 <defs>
                   <linearGradient id="nwGradient" x1="0" y1="0" x2="0" y2="1">
@@ -410,13 +391,10 @@ const formatAxisMetric = (val: number): string => {
                   <div className="text-[10px] text-slate-500 dark:text-slate-400 font-medium">
                     {hoveredPoint.date}
                   </div>
-                  <div className="text-xs font-extrabold text-slate-900 dark:text-white">
-                    $
-                    {hoveredPoint.value.toLocaleString(undefined, {
-                      minimumFractionDigits: 2,
-                      maximumFractionDigits: 2,
-                    })}
-                  </div>
+                  <Money
+                    amount={hoveredPoint.value}
+                    className="text-xs font-extrabold text-slate-900 dark:text-white"
+                  />
                 </div>
               )}
             </div>
@@ -434,13 +412,10 @@ const formatAxisMetric = (val: number): string => {
             <div className="text-[10px] text-slate-500 dark:text-slate-400 font-medium truncate">
               Cash & Savings
             </div>
-            <div className="text-xs font-bold text-slate-900 dark:text-slate-200">
-              $
-              {cashTotal.toLocaleString(undefined, {
-                minimumFractionDigits: 2,
-                maximumFractionDigits: 2,
-              })}
-            </div>
+            <Money
+              amount={cashTotal}
+              className="text-xs font-bold text-slate-900 dark:text-slate-200"
+            />
           </div>
         </div>
 
@@ -452,13 +427,10 @@ const formatAxisMetric = (val: number): string => {
             <div className="text-[10px] text-slate-500 dark:text-slate-400 font-medium truncate">
               Investments
             </div>
-            <div className="text-xs font-bold text-slate-900 dark:text-slate-200">
-              $
-              {investTotal.toLocaleString(undefined, {
-                minimumFractionDigits: 2,
-                maximumFractionDigits: 2,
-              })}
-            </div>
+            <Money
+              amount={investTotal}
+              className="text-xs font-bold text-slate-900 dark:text-slate-200"
+            />
           </div>
         </div>
 
@@ -470,13 +442,10 @@ const formatAxisMetric = (val: number): string => {
             <div className="text-[10px] text-slate-500 dark:text-slate-400 font-medium truncate">
               Debts & Credit
             </div>
-            <div className="text-xs font-bold text-slate-900 dark:text-slate-200">
-              $
-              {totalLiabilities.toLocaleString(undefined, {
-                minimumFractionDigits: 2,
-                maximumFractionDigits: 2,
-              })}
-            </div>
+            <Money
+              amount={totalLiabilities}
+              className="text-xs font-bold text-slate-900 dark:text-slate-200"
+            />
           </div>
         </div>
       </div>

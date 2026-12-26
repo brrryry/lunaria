@@ -2,7 +2,6 @@
 
 import React from 'react';
 import {
-  Target,
   ChevronLeft,
   ChevronRight,
   Sparkles,
@@ -17,7 +16,7 @@ import {
   ArrowUpDown,
   Wand2,
 } from 'lucide-react';
-import { formatCurrency } from './utils';
+import { Money } from '@/components/ui/Money';
 
 export interface BudgetHeroProps {
   formattedMonth: string;
@@ -170,7 +169,7 @@ export const BudgetHero: React.FC<BudgetHeroProps> = ({
 
             <div className="flex items-baseline gap-3">
               <div
-                className={`privacy-amount text-3xl sm:text-4xl font-extrabold tracking-tight font-mono ${
+                className={`text-3xl sm:text-4xl font-extrabold tracking-tight font-mono ${
                   isOverAllocated
                     ? 'text-rose-600 dark:text-rose-400'
                     : isZeroBalanced
@@ -178,7 +177,7 @@ export const BudgetHero: React.FC<BudgetHeroProps> = ({
                       : 'text-emerald-600 dark:text-emerald-400'
                 }`}
               >
-                {leftToBudget < 0 ? '-' : '+'}${formatCurrency(Math.abs(leftToBudget))}
+                <Money amount={leftToBudget} showSign />
               </div>
               <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
                 Left to Budget
@@ -205,7 +204,7 @@ export const BudgetHero: React.FC<BudgetHeroProps> = ({
                     <span>
                       Recurring bills:{' '}
                       <strong className="font-mono text-slate-800 dark:text-slate-200">
-                        ${formatCurrency(totalCommittedRecurring)}/mo
+                        <Money amount={totalCommittedRecurring} />/mo
                       </strong>
                     </span>
                   )}
@@ -213,7 +212,7 @@ export const BudgetHero: React.FC<BudgetHeroProps> = ({
                     <span>
                       Safe to spend:{' '}
                       <strong className="font-mono text-emerald-600 dark:text-emerald-400">
-                        ${formatCurrency(safeToSpendPerDay)}/day
+                        <Money amount={safeToSpendPerDay} />/day
                       </strong>{' '}
                       ({daysRemainingInMonth}d left)
                     </span>
@@ -228,7 +227,7 @@ export const BudgetHero: React.FC<BudgetHeroProps> = ({
                             : 'text-slate-800 dark:text-slate-200'
                         }`}
                       >
-                        ${formatCurrency(projectedTotalExpenses)}
+                        <Money amount={projectedTotalExpenses} />
                       </strong>
                     </span>
                   )}
@@ -243,42 +242,45 @@ export const BudgetHero: React.FC<BudgetHeroProps> = ({
               <span className="text-[10px] uppercase font-bold text-slate-400 block truncate">
                 Planned Income
               </span>
-              <span className="text-sm sm:text-base font-extrabold font-mono text-emerald-600 dark:text-emerald-400 mt-0.5 block">
-                ${formatCurrency(totalBudgetedIncome)}
-              </span>
+              <Money
+                amount={totalBudgetedIncome}
+                className="text-sm sm:text-base font-extrabold font-mono text-emerald-600 dark:text-emerald-400 mt-0.5 block"
+              />
             </div>
 
             <div className="bg-white/90 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 p-3.5 rounded-xl shadow-sm">
               <span className="text-[10px] uppercase font-bold text-slate-400 block truncate">
                 Budgeted Spend
               </span>
-              <span className="text-sm sm:text-base font-extrabold font-mono text-slate-800 dark:text-slate-200 mt-0.5 block">
-                ${formatCurrency(totalBudgetedExpenses)}
-              </span>
+              <Money
+                amount={totalBudgetedExpenses}
+                className="text-sm sm:text-base font-extrabold font-mono text-slate-800 dark:text-slate-200 mt-0.5 block"
+              />
             </div>
 
             <div className="bg-white/90 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 p-3.5 rounded-xl shadow-sm">
               <span className="text-[10px] uppercase font-bold text-slate-400 block truncate">
                 Actual Spent
               </span>
-              <span className="text-sm sm:text-base font-extrabold font-mono text-rose-600 dark:text-rose-400 mt-0.5 block">
-                ${formatCurrency(totalActualExpenses)}
-              </span>
+              <Money
+                amount={totalActualExpenses}
+                className="text-sm sm:text-base font-extrabold font-mono text-rose-600 dark:text-rose-400 mt-0.5 block"
+              />
             </div>
 
             <div className="bg-white/90 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 p-3.5 rounded-xl shadow-sm">
               <span className="text-[10px] uppercase font-bold text-slate-400 block truncate">
                 Actual Net
               </span>
-              <span
+              <Money
+                amount={actualNet}
+                showSign
                 className={`text-sm sm:text-base font-extrabold font-mono mt-0.5 block ${
                   actualNet >= 0
                     ? 'text-emerald-600 dark:text-emerald-400'
                     : 'text-rose-600 dark:text-rose-400'
                 }`}
-              >
-                {actualNet >= 0 ? '+' : '-'}${formatCurrency(Math.abs(actualNet))}
-              </span>
+              />
             </div>
           </div>
         </div>

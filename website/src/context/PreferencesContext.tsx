@@ -1,20 +1,28 @@
 'use client';
 
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { DEFAULT_USER_PREFERENCES, UserPreferences } from '@lunaria/types';
-import { API_BASE, getAuthHeaders } from '@/lib/api';
+import { ApiError, apiFetch } from '@/lib/apiClient';
+import {
+  readStorage,
+  subscribeStorageKey,
+  USER_STORAGE_KEYS,
+  writeStorage,
+} from '@/lib/storage';
 
 interface PreferencesContextValue {
   preferences: UserPreferences;
   isLoaded: boolean;
-  updatePreferences: (patch: Partial<UserPreferences>) => Promise<void>;
+  hydratePreferences: () => Promise<void>;
+  resetPreferences: () => void;
+  updatePreferences: (patch: Partial<UserPreferences>) => Promise<boolean>;
   togglePrivacyMode: () => void;
   formatMoney: (amount: number, opts?: { showSign?: boolean }) => string;
 }
 
 const PreferencesContext = createContext<PreferencesContextValue | undefined>(undefined);
 
-const PREFS_STORAGE_KEY = 'lunaria_user_preferences';
+const PREFS_STORAGE_KEY = USER_STORAGE_KEYS.preferences;
 
 const CURRENCY_SYMBOLS: Record<string, string> = {
   USD: '$',
@@ -32,6 +40,8 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
     DEFAULT_USER_PREFERENCES,
   );
   const [isLoaded, setIsLoaded] = useState(false);
+  const mutationVersionRef = useRef(0);
+  const preferencesRef = useRef<UserPreferences>(DEFAULT_USER_PREFERENCES);
 
   const applyDocumentAttributes = useCallback((prefs: UserPreferences) => {
     if (typeof document === 'undefined') return;
@@ -39,92 +49,89 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
     document.documentElement.dataset.density = prefs.density || 'comfortable';
   }, []);
 
-  // Load cached prefs immediately, then hydrate from backend when authenticated
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      try {
-        const raw = localStorage.getItem(PREFS_STORAGE_KEY);
-        if (raw) {
-          const parsed = { ...DEFAULT_USER_PREFERENCES, ...JSON.parse(raw) };
-          setPreferences(parsed);
-          applyDocumentAttributes(parsed);
-        }
-      } catch {
-        // Ignore storage errors
-      }
-    }
-
-    let active = true;
-    fetch(`${API_BASE}/auth/preferences`, {
-      headers: getAuthHeaders(false),
-      credentials: 'include',
-    })
-      .then(async (res) => {
-        if (!res.ok || !active) return;
-        const remote = await res.json();
-        const merged = { ...DEFAULT_USER_PREFERENCES, ...remote };
-        setPreferences(merged);
-        applyDocumentAttributes(merged);
-        if (typeof window !== 'undefined') {
-          localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(merged));
-        }
-      })
-      .catch(() => {
-        // Unauthenticated or offline — keep defaults/cached prefs
-      })
-      .finally(() => {
-        if (active) setIsLoaded(true);
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [applyDocumentAttributes]);
-
-  const updatePreferences = useCallback(
-    async (patch: Partial<UserPreferences>) => {
-      setPreferences((prev) => {
-        const next = { ...prev, ...patch };
-        applyDocumentAttributes(next);
-        if (typeof window !== 'undefined') {
-          localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(next));
-        }
-        return next;
-      });
-
-      try {
-        const res = await fetch(`${API_BASE}/auth/preferences`, {
-          method: 'PATCH',
-          headers: getAuthHeaders(true),
-          credentials: 'include',
-          body: JSON.stringify(patch),
-        });
-        if (res.ok) {
-          const serverPrefs = await res.json();
-          const merged = { ...DEFAULT_USER_PREFERENCES, ...serverPrefs };
-          setPreferences(merged);
-          applyDocumentAttributes(merged);
-          if (typeof window !== 'undefined') {
-            localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(merged));
-          }
-        }
-      } catch {
-        // Keep optimistic local update even if offline
+  const commitPreferences = useCallback(
+    (next: UserPreferences, persist = true) => {
+      preferencesRef.current = next;
+      setPreferences(next);
+      applyDocumentAttributes(next);
+      if (persist) {
+        writeStorage(PREFS_STORAGE_KEY, next);
       }
     },
     [applyDocumentAttributes],
   );
 
-  const togglePrivacyMode = useCallback(() => {
-    setPreferences((prev) => {
-      const next = { ...prev, privacyMode: !prev.privacyMode };
-      applyDocumentAttributes(next);
-      if (typeof window !== 'undefined') {
-        localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(next));
-      }
-      return next;
+  // Load cached prefs immediately on mount and sync across tabs (no unauthenticated API call)
+  useEffect(() => {
+    const cached = readStorage<Partial<UserPreferences> | null>(PREFS_STORAGE_KEY, null);
+    if (cached) {
+      commitPreferences({ ...DEFAULT_USER_PREFERENCES, ...cached }, false);
+    } else {
+      applyDocumentAttributes(DEFAULT_USER_PREFERENCES);
+    }
+    setIsLoaded(true);
+
+    return subscribeStorageKey(PREFS_STORAGE_KEY, () => {
+      const updated = readStorage<Partial<UserPreferences> | null>(PREFS_STORAGE_KEY, null);
+      const merged = updated
+        ? { ...DEFAULT_USER_PREFERENCES, ...updated }
+        : DEFAULT_USER_PREFERENCES;
+      commitPreferences(merged, false);
     });
-  }, [applyDocumentAttributes]);
+  }, [applyDocumentAttributes, commitPreferences]);
+
+  const hydratePreferences = useCallback(async () => {
+    const startVersion = mutationVersionRef.current;
+    try {
+      const remote = await apiFetch<Partial<UserPreferences>>('/auth/preferences', {
+        suppressUnauthorizedEvent: true,
+      });
+      if (mutationVersionRef.current !== startVersion) {
+        return;
+      }
+      const merged = { ...DEFAULT_USER_PREFERENCES, ...remote };
+      commitPreferences(merged, true);
+    } catch {
+      // Offline or unauthenticated — keep cached/default prefs
+    } finally {
+      setIsLoaded(true);
+    }
+  }, [commitPreferences]);
+
+  const resetPreferences = useCallback(() => {
+    mutationVersionRef.current += 1;
+    commitPreferences(DEFAULT_USER_PREFERENCES, false);
+  }, [commitPreferences]);
+
+  const updatePreferences = useCallback(
+    async (patch: Partial<UserPreferences>): Promise<boolean> => {
+      mutationVersionRef.current += 1;
+      const previous = preferencesRef.current;
+      const optimistic = { ...previous, ...patch };
+      commitPreferences(optimistic, true);
+
+      try {
+        const serverPrefs = await apiFetch<Partial<UserPreferences>>('/auth/preferences', {
+          method: 'PATCH',
+          body: patch,
+        });
+        const merged = { ...DEFAULT_USER_PREFERENCES, ...serverPrefs };
+        commitPreferences(merged, true);
+        return true;
+      } catch (err) {
+        // Roll back on server rejection (4xx/5xx); keep local update when offline/network-unreachable
+        if (err instanceof ApiError && err.status > 0) {
+          commitPreferences(previous, true);
+        }
+        return false;
+      }
+    },
+    [commitPreferences],
+  );
+
+  const togglePrivacyMode = useCallback(() => {
+    void updatePreferences({ privacyMode: !preferencesRef.current.privacyMode });
+  }, [updatePreferences]);
 
   // Global keyboard shortcut: Shift+P toggles Privacy Mode outside text inputs
   useEffect(() => {
@@ -169,6 +176,8 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
       value={{
         preferences,
         isLoaded,
+        hydratePreferences,
+        resetPreferences,
         updatePreferences,
         togglePrivacyMode,
         formatMoney,

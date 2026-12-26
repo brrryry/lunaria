@@ -1,12 +1,27 @@
 /**
- * RFC-4180 compliant CSV export utility with UTF-8 BOM for Excel & Google Sheets compatibility.
+ * RFC-4180 compliant CSV export utility with UTF-8 BOM for Excel & Google Sheets compatibility
+ * and CWE-1236 formula injection neutralization.
  */
+
+const PLAIN_NUMBER_RE = /^-?\d+(?:\.\d+)?$/;
+const FORMULA_TRIGGER_RE = /^[\s]*[=+\-@\t\r]/;
 
 export function escapeCsvField(value: unknown): string {
   if (value === null || value === undefined) {
     return '';
   }
-  const str = String(value);
+
+  let str = String(value);
+
+  // Neutralize spreadsheet formula triggers on non-numeric strings (CWE-1236)
+  if (
+    typeof value !== 'number' &&
+    !PLAIN_NUMBER_RE.test(str.trim()) &&
+    FORMULA_TRIGGER_RE.test(str)
+  ) {
+    str = `'${str}`;
+  }
+
   if (/[",\r\n]/.test(str)) {
     return `"${str.replace(/"/g, '""')}"`;
   }
@@ -35,4 +50,3 @@ export function downloadCsv(filename: string, headers: string[], rows: unknown[]
 
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
-

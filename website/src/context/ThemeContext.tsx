@@ -1,6 +1,12 @@
 'use client';
 
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
+import {
+  DEVICE_STORAGE_KEYS,
+  readRawStorage,
+  subscribeStorageKey,
+  writeRawStorage,
+} from '@/lib/storage';
 
 export type Theme = 'light' | 'dark' | 'system';
 export type ResolvedTheme = 'light' | 'dark';
@@ -67,15 +73,14 @@ interface ThemeContextType {
 
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 
-const STORAGE_KEY = 'lunaria_theme';
-const GRADIENT_STORAGE_KEY = 'lunaria_gradient_theme';
+const STORAGE_KEY = DEVICE_STORAGE_KEYS.theme;
+const GRADIENT_STORAGE_KEY = DEVICE_STORAGE_KEYS.gradient;
 
 export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [theme, setThemeState] = useState<Theme>('dark');
+  const [theme, setThemeState] = useState<Theme>('system');
   const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>('dark');
   const [gradientTheme, setGradientThemeState] = useState<GradientTheme>('lunaria');
 
-  // Helper to determine resolved theme from system preference
   const getSystemTheme = (): ResolvedTheme => {
     if (typeof window === 'undefined') return 'dark';
     return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
@@ -98,21 +103,31 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     document.documentElement.dataset.gradient = newGradient;
   }, []);
 
-  // Initialize theme and gradient theme on mount
-  useEffect(() => {
-    const saved = localStorage.getItem(STORAGE_KEY) as Theme | null;
+  const syncFromStorage = useCallback(() => {
+    const saved = readRawStorage(STORAGE_KEY) as Theme | null;
     const initialTheme: Theme =
-      saved === 'light' || saved === 'dark' || saved === 'system' ? saved : 'dark';
+      saved === 'light' || saved === 'dark' || saved === 'system' ? saved : 'system';
     setThemeState(initialTheme);
     applyTheme(initialTheme);
 
-    const savedGradient = localStorage.getItem(GRADIENT_STORAGE_KEY) as GradientTheme | null;
+    const savedGradient = readRawStorage(GRADIENT_STORAGE_KEY) as GradientTheme | null;
     const isValidGradient = GRADIENT_THEMES.some((g) => g.id === savedGradient);
     const initialGradient: GradientTheme =
       isValidGradient && savedGradient ? savedGradient : 'lunaria';
     setGradientThemeState(initialGradient);
     applyGradientTheme(initialGradient);
   }, [applyTheme, applyGradientTheme]);
+
+  // Initialize theme and gradient theme on mount, and sync across tabs
+  useEffect(() => {
+    syncFromStorage();
+    const unsubTheme = subscribeStorageKey(STORAGE_KEY, syncFromStorage);
+    const unsubGradient = subscribeStorageKey(GRADIENT_STORAGE_KEY, syncFromStorage);
+    return () => {
+      unsubTheme();
+      unsubGradient();
+    };
+  }, [syncFromStorage]);
 
   // Listen to system preference changes when in 'system' mode
   useEffect(() => {
@@ -131,15 +146,13 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const setTheme = (newTheme: Theme) => {
     setThemeState(newTheme);
-    localStorage.setItem(STORAGE_KEY, newTheme);
+    writeRawStorage(STORAGE_KEY, newTheme);
     applyTheme(newTheme);
   };
 
   const setGradientTheme = (newGradient: GradientTheme) => {
     setGradientThemeState(newGradient);
-    try {
-      localStorage.setItem(GRADIENT_STORAGE_KEY, newGradient);
-    } catch {}
+    writeRawStorage(GRADIENT_STORAGE_KEY, newGradient);
     applyGradientTheme(newGradient);
   };
 

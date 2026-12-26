@@ -2,6 +2,7 @@
 
 import React, { useState, useMemo } from 'react';
 import { ChevronDown, ChevronRight, Store, HelpCircle } from 'lucide-react';
+import { Money } from '@/components/ui/Money';
 
 export interface PieSliceItem {
   id: string;
@@ -141,9 +142,13 @@ export const CashFlowPieChart: React.FC<CashFlowPieChartProps> = ({
             ) : null}
           </div>
           <p className="text-[11px] text-slate-500 font-medium mt-0.5 truncate">
-            {items.length > 0
-              ? `${valuePrefix}${totalValue.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} across ${items.length} categories`
-              : 'No transactions recorded'}
+            {items.length > 0 ? (
+              <>
+                <Money amount={totalValue} /> across {items.length} categories
+              </>
+            ) : (
+              'No transactions recorded'
+            )}
           </p>
         </div>
         {secondaryAction && <div className="shrink-0">{secondaryAction}</div>}
@@ -171,10 +176,20 @@ export const CashFlowPieChart: React.FC<CashFlowPieChartProps> = ({
                       stroke={slice.color}
                       strokeWidth={strokeW}
                       style={{ opacity: hoveredId && hoveredId !== slice.id ? 0.65 : 1 }}
-                      className="cursor-pointer transition-all duration-200"
+                      tabIndex={0}
+                      role="button"
+                      aria-label={`${slice.label}: ${slice.percentage}%`}
+                      aria-expanded={expandedId === slice.id}
+                      className="cursor-pointer transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                       onMouseEnter={() => setHoveredId(slice.id)}
                       onMouseLeave={() => setHoveredId(null)}
                       onClick={() => toggleExpand(slice.id)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          toggleExpand(slice.id);
+                        }
+                      }}
                     >
                       <title>{slice.label}: {valuePrefix}{slice.value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ({slice.percentage}%)</title>
                     </circle>
@@ -189,10 +204,20 @@ export const CashFlowPieChart: React.FC<CashFlowPieChartProps> = ({
                     style={{ opacity: hoveredId && hoveredId !== slice.id ? 0.65 : 1 }}
                     stroke="currentColor"
                     strokeWidth="1.5"
-                    className="cursor-pointer transition-all duration-200 text-slate-100 dark:text-[#0b0f19]"
+                    tabIndex={0}
+                    role="button"
+                    aria-label={`${slice.label}: ${slice.percentage}%`}
+                    aria-expanded={expandedId === slice.id}
+                    className="cursor-pointer transition-all duration-200 text-slate-100 dark:text-[#0b0f19] focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                     onMouseEnter={() => setHoveredId(slice.id)}
                     onMouseLeave={() => setHoveredId(null)}
                     onClick={() => toggleExpand(slice.id)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        toggleExpand(slice.id);
+                      }
+                    }}
                   >
                     <title>{slice.label}: {valuePrefix}{slice.value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ({slice.percentage}%)</title>
                   </path>
@@ -205,13 +230,10 @@ export const CashFlowPieChart: React.FC<CashFlowPieChartProps> = ({
               <span className="text-[9px] uppercase tracking-wider font-semibold text-slate-500 block">
                 Total
               </span>
-              <span className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white block mt-0.5">
-                {valuePrefix}
-                {totalValue.toLocaleString(undefined, {
-                  minimumFractionDigits: 0,
-                  maximumFractionDigits: 0,
-                })}
-              </span>
+              <Money
+                amount={totalValue}
+                className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white block mt-0.5"
+              />
               <span className="text-[9px] text-slate-500 dark:text-slate-400 font-medium">
                 {items.length} {items.length === 1 ? 'category' : 'categories'}
               </span>
@@ -240,58 +262,61 @@ export const CashFlowPieChart: React.FC<CashFlowPieChartProps> = ({
             return (
               <div
                 key={item.id}
-                className={`rounded-xl border p-2 transition-all cursor-pointer ${
+                className={`rounded-xl border p-2 transition-all ${
                   isHovered
                     ? 'border-indigo-500/40 bg-indigo-500/5'
                     : 'border-transparent hover:border-slate-200 dark:hover:border-slate-800/80 hover:bg-slate-100/60 dark:hover:bg-slate-900/40'
                 }`}
                 onMouseEnter={() => setHoveredId(item.id)}
                 onMouseLeave={() => setHoveredId(null)}
-                onClick={() => toggleExpand(item.id)}
               >
-                <div className="flex items-center justify-between text-xs mb-1.5">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span
-                      className="w-2.5 h-2.5 rounded-full shrink-0 shadow-sm"
-                      style={{ backgroundColor: item.color }}
-                    />
-                    {isExpanded ? (
-                      <ChevronDown className="w-3.5 h-3.5 text-indigo-500 dark:text-indigo-400 shrink-0" />
-                    ) : (
-                      <ChevronRight className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 shrink-0" />
-                    )}
-                    <span
-                      className={`font-semibold truncate ${
-                        isHovered ? 'text-indigo-600 dark:text-white' : 'text-slate-800 dark:text-slate-200'
-                      }`}
-                    >
-                      {item.label}
-                    </span>
+                <button
+                  type="button"
+                  aria-expanded={isExpanded}
+                  onClick={() => toggleExpand(item.id)}
+                  className="w-full text-left cursor-pointer"
+                >
+                  <div className="flex items-center justify-between text-xs mb-1.5">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span
+                        className="w-2.5 h-2.5 rounded-full shrink-0 shadow-sm"
+                        style={{ backgroundColor: item.color }}
+                      />
+                      {isExpanded ? (
+                        <ChevronDown className="w-3.5 h-3.5 text-indigo-500 dark:text-indigo-400 shrink-0" />
+                      ) : (
+                        <ChevronRight className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 shrink-0" />
+                      )}
+                      <span
+                        className={`font-semibold truncate ${
+                          isHovered ? 'text-indigo-600 dark:text-white' : 'text-slate-800 dark:text-slate-200'
+                        }`}
+                      >
+                        {item.label}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <Money
+                        amount={item.value}
+                        className="font-semibold text-slate-900 dark:text-slate-200"
+                      />
+                      <span className="text-[10px] text-slate-600 dark:text-slate-400 font-medium px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700/60">
+                        {item.percentage}%
+                      </span>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <span className="font-semibold text-slate-900 dark:text-slate-200">
-                      {valuePrefix}
-                      {item.value.toLocaleString(undefined, {
-                        minimumFractionDigits: 2,
-                        maximumFractionDigits: 2,
-                      })}
-                    </span>
-                    <span className="text-[10px] text-slate-600 dark:text-slate-400 font-medium px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700/60">
-                      {item.percentage}%
-                    </span>
-                  </div>
-                </div>
 
-                {/* Progress bar line */}
-                <div className="h-1.5 w-full bg-slate-200 dark:bg-slate-800/80 rounded-full overflow-hidden">
-                  <div
-                    className="h-full rounded-full transition-all duration-500"
-                    style={{
-                      width: `${item.percentage}%`,
-                      backgroundColor: item.color,
-                    }}
-                  />
-                </div>
+                  {/* Progress bar line */}
+                  <div className="h-1.5 w-full bg-slate-200 dark:bg-slate-800/80 rounded-full overflow-hidden">
+                    <div
+                      className="h-full rounded-full transition-all duration-500"
+                      style={{
+                        width: `${item.percentage}%`,
+                        backgroundColor: item.color,
+                      }}
+                    />
+                  </div>
+                </button>
 
                 {/* Expanded Drilldown Drawer */}
                 {isExpanded && (
@@ -321,13 +346,10 @@ export const CashFlowPieChart: React.FC<CashFlowPieChartProps> = ({
                                   ({sub.count} tx{sub.count > 1 ? 's' : ''})
                                 </span>
                               </span>
-                              <span className="font-semibold text-slate-900 dark:text-slate-200 shrink-0">
-                                {valuePrefix}
-                                {sub.value.toLocaleString(undefined, {
-                                  minimumFractionDigits: 2,
-                                  maximumFractionDigits: 2,
-                                })}
-                              </span>
+                              <Money
+                                amount={sub.value}
+                                className="font-semibold text-slate-900 dark:text-slate-200 shrink-0"
+                              />
                             </div>
                           ))}
                         </div>

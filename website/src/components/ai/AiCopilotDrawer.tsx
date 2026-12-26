@@ -1,12 +1,11 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
-import ReactMarkdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   Sparkles,
   X,
   Send,
+  Square,
   Loader2,
   Trash2,
   KeyRound,
@@ -18,36 +17,36 @@ import {
   ShieldCheck,
   RefreshCw,
   Check,
+  Copy,
   AlertCircle,
 } from 'lucide-react';
 
-import { API_BASE } from '@/lib/api';
+import { apiFetch, apiFetchRaw, ApiError } from '@/lib/apiClient';
+import {
+  USER_SESSION_KEYS,
+  readStorage,
+  writeStorage,
+  removeStorage,
+} from '@/lib/storage';
+import {
+  CopilotMessage,
+  CopilotProposedAction,
+  parseSseStream,
+  sanitizeHistory,
+  sanitizeRestoredMessages,
+} from '@/lib/copilotStream';
+import { Overlay } from '@/components/ui/Overlay';
+import { MarkdownMessage } from '@/components/ai/MarkdownMessage';
 
-interface ProposedAction {
-  actionId: string;
-  tool: string;
-  summary: string;
-  endpoint: string;
-  method: 'PATCH' | 'PUT';
-  payload: Record<string, any>;
-  status: 'pending' | 'applying' | 'applied' | 'dismissed' | 'error';
-  error?: string;
-}
-
-interface Message {
-  id: string;
-  role: 'user' | 'model';
-  text: string;
-  timestamp: string;
-  activeTool?: string | null;
-  proposedActions?: ProposedAction[];
-}
+type CopilotStatus = 'checking' | 'ready' | 'unconfigured' | 'error';
 
 interface AiCopilotDrawerProps {
   isOpen: boolean;
   onClose: () => void;
   userCurrency?: string;
 }
+
+const MAX_INPUT_CHARS = 4000;
 
 const STARTER_PROMPTS = [
   {
@@ -72,59 +71,92 @@ const STARTER_PROMPTS = [
   },
 ];
 
+function formatTimeNow(): string {
+  return new Date().toLocaleTimeString([], {
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
 export const AiCopilotDrawer: React.FC<AiCopilotDrawerProps> = ({
   isOpen,
   onClose,
-  userCurrency = 'USD',
 }) => {
-  const [messages, setMessages] = useState<Message[]>([]);
+  const [messages, setMessages] = useState<CopilotMessage[]>([]);
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [activeTool, setActiveTool] = useState<string | null>(null);
-  const [isConfigured, setIsConfigured] = useState<boolean | null>(null);
+  const [status, setStatus] = useState<CopilotStatus>('checking');
   const [modelName, setModelName] = useState<string>('gemini-2.5-flash');
+  const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null);
+
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const inFlightRef = useRef(false);
+  const hasHydratedRef = useRef(false);
 
-  // Check if Gemini API key is configured on mount / open
-  const checkStatus = async () => {
-    try {
-      const res = await fetch(`${API_BASE}/ai/status`, {
-        credentials: 'include',
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setIsConfigured(data.configured);
-        if (data.model) setModelName(data.model);
-      }
-    } catch {
-      setIsConfigured(false);
+  const abortActiveRequest = useCallback(() => {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort(
+        new DOMException('Generation stopped by user', 'AbortError'),
+      );
+      abortControllerRef.current = null;
     }
-  };
+  }, []);
+
+  const handleClose = useCallback(() => {
+    abortActiveRequest();
+    onClose();
+  }, [abortActiveRequest, onClose]);
+
+  const checkStatus = useCallback(async () => {
+    setStatus('checking');
+    try {
+      const data = await apiFetch<{ configured?: boolean; model?: string }>(
+        '/ai/status',
+      );
+      if (data?.model) {
+        setModelName(data.model);
+      }
+      setStatus(data?.configured ? 'ready' : 'unconfigured');
+    } catch {
+      setStatus('error');
+    }
+  }, []);
 
   useEffect(() => {
     if (isOpen) {
       checkStatus();
-      setTimeout(() => inputRef.current?.focus(), 150);
+      const timer = window.setTimeout(() => inputRef.current?.focus(), 150);
+      return () => window.clearTimeout(timer);
     }
-  }, [isOpen]);
+    abortActiveRequest();
+  }, [isOpen, checkStatus, abortActiveRequest]);
 
-  // Load chat history from sessionStorage for persistence across drawer toggles
   useEffect(() => {
-    try {
-      const saved = sessionStorage.getItem('lunaria_copilot_chat');
-      if (saved) {
-        setMessages(JSON.parse(saved));
-      }
-    } catch { }
+    return () => {
+      abortActiveRequest();
+    };
+  }, [abortActiveRequest]);
+
+  // Restore chat history from sessionStorage
+  useEffect(() => {
+    const raw = readStorage<unknown>(USER_SESSION_KEYS.copilotChat, [], 'session');
+    const restored = sanitizeRestoredMessages(raw);
+    if (restored.length > 0) {
+      setMessages(restored);
+    }
+    hasHydratedRef.current = true;
   }, []);
 
-  // Save chat to sessionStorage
+  // Persist chat history to sessionStorage
   useEffect(() => {
+    if (!hasHydratedRef.current) return;
     if (messages.length > 0) {
-      try {
-        sessionStorage.setItem('lunaria_copilot_chat', JSON.stringify(messages));
-      } catch { }
+      writeStorage(USER_SESSION_KEYS.copilotChat, messages, 'session');
+    } else {
+      removeStorage(USER_SESSION_KEYS.copilotChat, 'session');
     }
   }, [messages]);
 
@@ -133,28 +165,39 @@ export const AiCopilotDrawer: React.FC<AiCopilotDrawerProps> = ({
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, activeTool, isLoading]);
 
-  // Keyboard shortcut listener (ESC to close)
+  // Auto-resize textarea height
   useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isOpen) {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 128)}px`;
+  }, [input]);
 
   const handleClearHistory = () => {
+    abortActiveRequest();
+    setIsLoading(false);
+    setActiveTool(null);
     setMessages([]);
+    removeStorage(USER_SESSION_KEYS.copilotChat, 'session');
+  };
+
+  const handleCopyMessage = async (messageId: string, text: string) => {
+    if (!text.trim()) return;
     try {
-      sessionStorage.removeItem('lunaria_copilot_chat');
-    } catch { }
+      await navigator.clipboard.writeText(text);
+      setCopiedMessageId(messageId);
+      window.setTimeout(() => {
+        setCopiedMessageId((prev) => (prev === messageId ? null : prev));
+      }, 1800);
+    } catch {
+      // Ignore clipboard permission errors
+    }
   };
 
   const updateActionState = (
     messageId: string,
     actionId: string,
-    patch: Partial<ProposedAction>,
+    patch: Partial<CopilotProposedAction>,
   ) => {
     setMessages((prev) =>
       prev.map((m) =>
@@ -172,7 +215,7 @@ export const AiCopilotDrawer: React.FC<AiCopilotDrawerProps> = ({
 
   const handleConfirmAction = async (
     messageId: string,
-    action: ProposedAction,
+    action: CopilotProposedAction,
   ) => {
     if (!action.endpoint.startsWith('/') || action.endpoint.startsWith('//')) {
       updateActionState(messageId, action.actionId, {
@@ -188,31 +231,10 @@ export const AiCopilotDrawer: React.FC<AiCopilotDrawerProps> = ({
     });
 
     try {
-      const res = await fetch(`${API_BASE}${action.endpoint}`, {
+      await apiFetch(action.endpoint, {
         method: action.method,
-        credentials: 'include',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(action.payload),
+        body: action.payload,
       });
-
-      if (!res.ok) {
-        let errorMessage = 'Failed to apply action.';
-        try {
-          const data = await res.json();
-          if (data?.message) {
-            errorMessage = Array.isArray(data.message)
-              ? data.message.join(', ')
-              : data.message;
-          }
-        } catch { }
-        updateActionState(messageId, action.actionId, {
-          status: 'error',
-          error: errorMessage,
-        });
-        return;
-      }
 
       updateActionState(messageId, action.actionId, { status: 'applied' });
       if (typeof window !== 'undefined') {
@@ -225,10 +247,16 @@ export const AiCopilotDrawer: React.FC<AiCopilotDrawerProps> = ({
           window.dispatchEvent(new CustomEvent('lunaria:budget_updated'));
         }
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
+      const errorMessage =
+        err instanceof ApiError
+          ? err.message
+          : err instanceof Error
+            ? err.message
+            : 'Network error while applying action.';
       updateActionState(messageId, action.actionId, {
         status: 'error',
-        error: err?.message || 'Network error while applying action.',
+        error: errorMessage,
       });
     }
   };
@@ -238,159 +266,122 @@ export const AiCopilotDrawer: React.FC<AiCopilotDrawerProps> = ({
   };
 
   const handleSendMessage = async (textToSend?: string) => {
-    const messageContent = (textToSend || input).trim();
-    if (!messageContent || isLoading) return;
+    const messageContent = (textToSend ?? input).trim();
+    if (!messageContent || inFlightRef.current) return;
+    if (messageContent.length > MAX_INPUT_CHARS) return;
 
+    inFlightRef.current = true;
     setInput('');
-    const userMsgId = 'msg-' + Date.now();
-    const assistantMsgId = 'msg-' + (Date.now() + 1);
 
-    const newMessages: Message[] = [
-      ...messages,
-      {
-        id: userMsgId,
-        role: 'user',
-        text: messageContent,
-        timestamp: new Date().toLocaleTimeString([], {
-          hour: '2-digit',
-          minute: '2-digit',
-        }),
-      },
-    ];
+    const historyPayload = sanitizeHistory(messages);
+    const now = Date.now();
+    const userMsgId = `msg-${now}`;
+    const assistantMsgId = `msg-${now + 1}`;
+    const timestamp = formatTimeNow();
 
-    setMessages(newMessages);
-    setIsLoading(true);
-    setActiveTool(null);
+    const userMessage: CopilotMessage = {
+      id: userMsgId,
+      role: 'user',
+      text: messageContent,
+      timestamp,
+    };
 
-    // Placeholder for assistant response
-    const assistantMessage: Message = {
+    const assistantMessage: CopilotMessage = {
       id: assistantMsgId,
       role: 'model',
       text: '',
-      timestamp: new Date().toLocaleTimeString([], {
-        hour: '2-digit',
-        minute: '2-digit',
-      }),
+      timestamp,
     };
 
-    setMessages([...newMessages, assistantMessage]);
+    setMessages((prev) => [...prev, userMessage, assistantMessage]);
+    setIsLoading(true);
+    setActiveTool(null);
 
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 60000);
+    abortControllerRef.current = controller;
+
+    let streamedText = '';
+    let receivedProposedAction = false;
+    let streamError = false;
 
     try {
-      // Build conversation history for API
-      const historyPayload = messages.slice(-10).map((m) => ({
-        role: m.role,
-        text: m.text,
-      }));
-
-      const res = await fetch(`${API_BASE}/ai/chat`, {
+      const res = await apiFetchRaw('/ai/chat', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        credentials: 'include',
-        signal: controller.signal,
-        body: JSON.stringify({
+        body: {
           message: messageContent,
           history: historyPayload,
-        }),
+        },
+        signal: controller.signal,
+        timeoutMs: 60000,
       });
 
-      if (!res.ok) {
-        let errMessage = 'Failed to connect to Lunaria Copilot.';
-        try {
-          const errData = await res.json();
-          if (errData.message) errMessage = errData.message;
-        } catch { }
-        setMessages((prev) =>
-          prev.map((m) =>
-            m.id === assistantMsgId
-              ? { ...m, text: `⚠️ **Error:** ${errMessage}` }
-              : m,
-          ),
-        );
-        setIsLoading(false);
-        return;
-      }
-
-      // Stream Server-Sent Events (SSE)
       const reader = res.body?.getReader();
-      const decoder = new TextDecoder();
-      let streamedText = '';
-      let receivedProposedAction = false;
-
       if (reader) {
-        let buffer = '';
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-
-          buffer += decoder.decode(value, { stream: true });
-          const lines = buffer.split('\n\n');
-          buffer = lines.pop() || '';
-
-          for (const line of lines) {
-            const trimmed = line.trim();
-            if (trimmed.startsWith('data: ')) {
-              try {
-                const event = JSON.parse(trimmed.slice(6));
-
-                if (event.type === 'tool_start') {
-                  setActiveTool(event.message || `Running ${event.tool}...`);
-                } else if (event.type === 'tool_end') {
-                  setActiveTool(null);
-                } else if (
-                  event.type === 'proposed_action' &&
-                  event.actionId &&
-                  event.endpoint &&
-                  (event.method === 'PATCH' || event.method === 'PUT')
-                ) {
-                  receivedProposedAction = true;
-                  const proposed: ProposedAction = {
-                    actionId: event.actionId,
-                    tool: event.tool,
-                    summary: event.summary,
-                    endpoint: event.endpoint,
-                    method: event.method,
-                    payload: event.payload || {},
-                    status: 'pending',
-                  };
-                  setMessages((prev) =>
-                    prev.map((m) =>
-                      m.id === assistantMsgId
-                        ? {
-                            ...m,
-                            proposedActions: [...(m.proposedActions || []), proposed],
-                          }
-                        : m,
-                    ),
-                  );
-                } else if (event.type === 'chunk' && event.text) {
-                  setActiveTool(null);
-                  streamedText += event.text;
-                  setMessages((prev) =>
-                    prev.map((m) =>
-                      m.id === assistantMsgId ? { ...m, text: streamedText } : m,
-                    ),
-                  );
-                } else if (event.type === 'error') {
-                  setActiveTool(null);
-                  streamedText += `\n\n⚠️ *${event.message}*`;
-                  setMessages((prev) =>
-                    prev.map((m) =>
-                      m.id === assistantMsgId ? { ...m, text: streamedText } : m,
-                    ),
-                  );
-                }
-              } catch { }
-            }
+        await parseSseStream(reader, (event) => {
+          if (event.type === 'tool_start') {
+            setActiveTool(event.message || `Running ${event.tool || 'tool'}...`);
+          } else if (event.type === 'tool_end') {
+            setActiveTool(null);
+          } else if (
+            event.type === 'proposed_action' &&
+            event.actionId &&
+            event.endpoint &&
+            (event.method === 'PATCH' || event.method === 'PUT')
+          ) {
+            receivedProposedAction = true;
+            const proposed: CopilotProposedAction = {
+              actionId: event.actionId,
+              tool: event.tool || '',
+              summary: event.summary || '',
+              endpoint: event.endpoint,
+              method: event.method,
+              payload: event.payload || {},
+              status: 'pending',
+            };
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === assistantMsgId
+                  ? {
+                      ...m,
+                      proposedActions: [...(m.proposedActions || []), proposed],
+                    }
+                  : m,
+              ),
+            );
+          } else if (event.type === 'chunk' && event.text) {
+            setActiveTool(null);
+            streamedText += event.text;
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === assistantMsgId ? { ...m, text: streamedText } : m,
+              ),
+            );
+          } else if (event.type === 'error') {
+            setActiveTool(null);
+            streamError = true;
+            const errNotice = event.message || 'An unexpected error occurred.';
+            streamedText = streamedText
+              ? `${streamedText}\n\n⚠️ *${errNotice}*`
+              : `⚠️ **Error:** ${errNotice}`;
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === assistantMsgId
+                  ? {
+                      ...m,
+                      text: streamedText,
+                      isError: true,
+                      failedPrompt: messageContent,
+                    }
+                  : m,
+              ),
+            );
+          } else if (event.type === 'done') {
+            setActiveTool(null);
           }
-        }
+        });
       }
 
-      if (!streamedText.trim() && !receivedProposedAction) {
+      if (!streamedText.trim() && !receivedProposedAction && !streamError) {
         setMessages((prev) =>
           prev.map((m) =>
             m.id === assistantMsgId && !m.text.trim()
@@ -399,20 +390,42 @@ export const AiCopilotDrawer: React.FC<AiCopilotDrawerProps> = ({
           ),
         );
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
+      let friendlyError = 'Could not reach server.';
+      if (err instanceof DOMException && err.name === 'TimeoutError') {
+        friendlyError = 'Request timed out. Please try again.';
+      } else if (err instanceof Error && err.name === 'TimeoutError') {
+        friendlyError = 'Request timed out. Please try again.';
+      } else if (
+        (err instanceof DOMException || err instanceof Error) &&
+        err.name === 'AbortError'
+      ) {
+        friendlyError = 'Generation stopped.';
+      } else if (err instanceof ApiError) {
+        friendlyError = err.message;
+      } else if (err instanceof Error && err.message) {
+        friendlyError = err.message;
+      }
+
       setMessages((prev) =>
         prev.map((m) =>
           m.id === assistantMsgId
             ? {
-              ...m,
-              text: `⚠️ **Connection Error:** ${err?.message || 'Could not reach server.'
-                }`,
-            }
+                ...m,
+                text: streamedText.trim()
+                  ? `${streamedText}\n\n*${friendlyError}*`
+                  : friendlyError,
+                isError: true,
+                failedPrompt: messageContent,
+              }
             : m,
         ),
       );
     } finally {
-      clearTimeout(timeoutId);
+      if (abortControllerRef.current === controller) {
+        abortControllerRef.current = null;
+      }
+      inFlightRef.current = false;
       setIsLoading(false);
       setActiveTool(null);
     }
@@ -425,57 +438,68 @@ export const AiCopilotDrawer: React.FC<AiCopilotDrawerProps> = ({
     }
   };
 
-  if (!isOpen) return null;
+  const statusDotClass =
+    status === 'ready'
+      ? 'bg-emerald-500 animate-pulse'
+      : status === 'unconfigured'
+        ? 'bg-amber-500'
+        : status === 'error'
+          ? 'bg-rose-500'
+          : 'bg-slate-400 animate-pulse';
+
+  const statusLabel =
+    status === 'ready'
+      ? 'Ready & connected'
+      : status === 'unconfigured'
+        ? 'API Key needed'
+        : status === 'error'
+          ? 'Connection issue'
+          : 'Checking status...';
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end">
-      {/* Backdrop */}
-      <div
-        className="fixed inset-0 bg-black/60 backdrop-blur-sm transition-opacity animate-in fade-in duration-200"
-        onClick={onClose}
-        aria-hidden="true"
-      />
-
-      {/* Slide-over Drawer */}
-      <div className="relative w-full max-w-xl h-full bg-white dark:bg-[#0c0f17] border-l border-slate-200/80 dark:border-slate-800/80 shadow-2xl flex flex-col z-10 animate-in slide-in-from-right duration-200">
+    <Overlay
+      open={isOpen}
+      onClose={handleClose}
+      variant="drawer-right"
+      titleId="copilot-drawer-title"
+      maxWidthClass="max-w-md"
+    >
+      <div className="flex flex-col h-full w-full bg-white dark:bg-[#0c0f17] border-l border-slate-200/80 dark:border-slate-800/80 shadow-2xl">
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200/80 dark:border-slate-800/80 bg-slate-50/70 dark:bg-slate-900/40 backdrop-blur-md">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-purple-600 to-indigo-600 flex items-center justify-center text-white shadow-lg shadow-purple-500/25 relative group">
-              <Sparkles className="w-5 h-5 transition-transform duration-300 group-hover:rotate-12" />
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-purple-600 to-indigo-600 flex items-center justify-center text-white shadow-lg shadow-purple-500/25 shrink-0">
+              <Sparkles className="w-5 h-5" />
             </div>
-            <div>
+            <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <h2 className="text-base font-bold text-slate-900 dark:text-white tracking-tight">
+                <h2
+                  id="copilot-drawer-title"
+                  className="text-base font-bold text-slate-900 dark:text-white tracking-tight truncate"
+                >
                   Lunaria Copilot
                 </h2>
-                <span className="text-[10px] font-semibold uppercase px-2 py-0.5 rounded-full bg-purple-500/10 dark:bg-purple-500/20 text-purple-600 dark:text-purple-300 border border-purple-500/20">
+                <span className="text-[10px] font-semibold uppercase px-2 py-0.5 rounded-full bg-purple-500/10 dark:bg-purple-500/20 text-purple-600 dark:text-purple-300 border border-purple-500/20 shrink-0">
                   {modelName}
                 </span>
               </div>
               <div className="flex items-center gap-1.5 mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                <span
-                  className={`w-2 h-2 rounded-full ${isConfigured
-                      ? 'bg-emerald-500 animate-pulse'
-                      : 'bg-amber-500'
-                    }`}
-                />
-                <span>
-                  {isConfigured ? 'Ready & connected' : 'API Key needed'}
-                </span>
+                <span className={`w-2 h-2 rounded-full shrink-0 ${statusDotClass}`} />
+                <span className="truncate">{statusLabel}</span>
                 <span className="mx-1">•</span>
-                <ShieldCheck className="w-3.5 h-3.5 text-slate-400" />
-                <span>Zero Casual Access</span>
+                <ShieldCheck className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                <span className="truncate">Confirmation Required</span>
               </div>
             </div>
           </div>
 
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-1 shrink-0">
             {messages.length > 0 && (
               <button
                 type="button"
                 onClick={handleClearHistory}
                 title="Clear conversation"
+                aria-label="Clear conversation"
                 className="p-2 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-colors"
               >
                 <Trash2 className="w-4 h-4" />
@@ -483,8 +507,9 @@ export const AiCopilotDrawer: React.FC<AiCopilotDrawerProps> = ({
             )}
             <button
               type="button"
-              onClick={onClose}
+              onClick={handleClose}
               title="Close (ESC)"
+              aria-label="Close Copilot"
               className="p-2 rounded-lg text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-colors"
             >
               <X className="w-5 h-5" />
@@ -493,24 +518,28 @@ export const AiCopilotDrawer: React.FC<AiCopilotDrawerProps> = ({
         </div>
 
         {/* API Key Missing Notice */}
-        {isConfigured === false && (
+        {status === 'unconfigured' && (
           <div className="mx-5 mt-4 p-4 rounded-xl bg-gradient-to-r from-amber-500/10 via-amber-500/5 to-transparent border border-amber-500/30">
             <div className="flex items-start gap-3">
               <div className="w-8 h-8 rounded-lg bg-amber-500/20 flex items-center justify-center text-amber-500 shrink-0 mt-0.5">
                 <KeyRound className="w-4 h-4" />
               </div>
-              <div className="flex-1 text-xs">
+              <div className="flex-1 text-xs min-w-0">
                 <h4 className="font-semibold text-slate-900 dark:text-white mb-1">
                   Gemini API Key Required
                 </h4>
                 <p className="text-slate-600 dark:text-slate-400 mb-2 leading-relaxed">
                   To activate your AI Financial Copilot, add your Google Gemini
-                  key to your root <code className="px-1.5 py-0.5 bg-slate-200 dark:bg-slate-800 rounded font-mono text-[11px]">.env</code> file:
+                  key to your root{' '}
+                  <code className="px-1.5 py-0.5 bg-slate-200 dark:bg-slate-800 rounded font-mono text-[11px]">
+                    .env
+                  </code>{' '}
+                  file:
                 </p>
-                <div className="p-2 rounded bg-slate-900 text-slate-200 font-mono text-[11px] select-all mb-2.5">
+                <div className="p-2 rounded bg-slate-900 text-slate-200 font-mono text-[11px] select-all mb-2.5 overflow-x-auto">
                   GEMINI_API_KEY=your_key_here
                 </div>
-                <div className="flex items-center gap-3">
+                <div className="flex items-center gap-3 flex-wrap">
                   <a
                     href="https://aistudio.google.com/app/apikey"
                     target="_blank"
@@ -534,8 +563,29 @@ export const AiCopilotDrawer: React.FC<AiCopilotDrawerProps> = ({
           </div>
         )}
 
+        {/* Status Error Notice */}
+        {status === 'error' && (
+          <div className="mx-5 mt-4 p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 flex items-center justify-between gap-3 text-xs">
+            <div className="flex items-center gap-2 text-rose-700 dark:text-rose-300">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>Could not verify Copilot status.</span>
+            </div>
+            <button
+              type="button"
+              onClick={checkStatus}
+              className="inline-flex items-center gap-1 font-medium text-rose-700 dark:text-rose-300 hover:underline shrink-0"
+            >
+              <RefreshCw className="w-3 h-3" />
+              <span>Retry</span>
+            </button>
+          </div>
+        )}
+
         {/* Message Thread */}
-        <div className="flex-1 overflow-y-auto p-5 space-y-4">
+        <div
+          aria-live="polite"
+          className="flex-1 overflow-y-auto overflow-x-hidden p-5 space-y-4"
+        >
           {messages.length === 0 ? (
             <div className="h-full flex flex-col justify-center items-center text-center px-4 max-w-md mx-auto">
               <div className="w-14 h-14 rounded-2xl bg-purple-500/10 border border-purple-500/20 flex items-center justify-center text-purple-600 dark:text-purple-400 mb-4 shadow-xl shadow-purple-500/10">
@@ -562,11 +612,11 @@ export const AiCopilotDrawer: React.FC<AiCopilotDrawerProps> = ({
                       onClick={() => handleSendMessage(item.prompt)}
                       className="w-full flex items-center justify-between p-3 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800/80 hover:border-purple-500/40 hover:bg-purple-500/5 dark:hover:bg-purple-500/5 transition-all text-xs font-medium text-slate-700 dark:text-slate-300 group"
                     >
-                      <div className="flex items-center gap-2.5">
+                      <div className="flex items-center gap-2.5 min-w-0">
                         <Icon className="w-4 h-4 text-purple-600 dark:text-purple-400 shrink-0" />
-                        <span>{item.label}</span>
+                        <span className="truncate">{item.label}</span>
                       </div>
-                      <ChevronRight className="w-3.5 h-3.5 text-slate-400 group-hover:translate-x-0.5 transition-transform" />
+                      <ChevronRight className="w-3.5 h-3.5 text-slate-400 group-hover:translate-x-0.5 transition-transform shrink-0" />
                     </button>
                   );
                 })}
@@ -575,10 +625,12 @@ export const AiCopilotDrawer: React.FC<AiCopilotDrawerProps> = ({
           ) : (
             messages.map((m) => {
               const isUser = m.role === 'user';
+              const isCopied = copiedMessageId === m.id;
+
               return (
                 <div
                   key={m.id}
-                  className={`flex gap-3 ${isUser ? 'justify-end' : 'justify-start'}`}
+                  className={`flex gap-3 min-w-0 ${isUser ? 'justify-end' : 'justify-start'}`}
                 >
                   {!isUser && (
                     <div className="w-8 h-8 rounded-lg bg-gradient-to-tr from-purple-600 to-indigo-600 flex items-center justify-center text-white shrink-0 shadow-md shadow-purple-500/20 text-xs">
@@ -587,41 +639,27 @@ export const AiCopilotDrawer: React.FC<AiCopilotDrawerProps> = ({
                   )}
 
                   <div
-                    className={`max-w-[85%] rounded-2xl p-4 text-sm leading-relaxed ${isUser
+                    className={`max-w-[85%] min-w-0 break-words overflow-x-hidden rounded-2xl p-4 text-sm leading-relaxed ${
+                      isUser
                         ? 'bg-gradient-to-r from-purple-600 to-indigo-600 text-white shadow-md shadow-purple-500/15'
                         : 'bg-slate-50 dark:bg-[#131722] border border-slate-200/80 dark:border-slate-800/80 text-slate-900 dark:text-slate-100'
-                      }`}
+                    }`}
                   >
                     {isUser ? (
-                      <p className="whitespace-pre-wrap">{m.text}</p>
+                      <p className="whitespace-pre-wrap break-words">{m.text}</p>
                     ) : (
-                      <div className="prose prose-sm dark:prose-invert max-w-none prose-p:my-1.5 prose-headings:my-2 prose-ul:my-1.5 prose-li:my-0.5 prose-table:my-2">
+                      <div className="min-w-0">
                         {m.text ? (
-                          <ReactMarkdown
-                            remarkPlugins={[remarkGfm]}
-                            components={{
-                              img: () => null,
-                              a: ({ href, children }) => (
-                                <a
-                                  href={href}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                >
-                                  {children}
-                                </a>
-                              ),
-                            }}
-                          >
-                            {m.text}
-                          </ReactMarkdown>
+                          <MarkdownMessage content={m.text} />
                         ) : !m.proposedActions?.length ? (
                           <div className="flex items-center gap-2 text-slate-400 py-1">
                             <Loader2 className="w-4 h-4 animate-spin text-purple-500" />
                             <span className="text-xs">Thinking...</span>
                           </div>
                         ) : null}
+
                         {m.proposedActions && m.proposedActions.length > 0 && (
-                          <div className="mt-3 space-y-2 not-prose">
+                          <div className="mt-3 space-y-2">
                             {m.proposedActions.map((action) => (
                               <div
                                 key={action.actionId}
@@ -680,14 +718,56 @@ export const AiCopilotDrawer: React.FC<AiCopilotDrawerProps> = ({
                         )}
                       </div>
                     )}
-                    <span
-                      className={`block text-[10px] mt-1.5 ${isUser
-                          ? 'text-purple-200 text-right'
-                          : 'text-slate-400 text-left'
-                        }`}
+
+                    <div
+                      className={`flex items-center gap-2 mt-2 ${
+                        isUser ? 'justify-end' : 'justify-between'
+                      }`}
                     >
-                      {m.timestamp}
-                    </span>
+                      <span
+                        className={`text-[10px] ${
+                          isUser ? 'text-purple-200' : 'text-slate-400'
+                        }`}
+                      >
+                        {m.timestamp}
+                      </span>
+
+                      {!isUser && (
+                        <div className="flex items-center gap-2">
+                          {m.isError && m.failedPrompt && !isLoading && (
+                            <button
+                              type="button"
+                              onClick={() => handleSendMessage(m.failedPrompt)}
+                              aria-label="Retry message"
+                              className="inline-flex items-center gap-1 text-[11px] font-medium text-purple-600 dark:text-purple-400 hover:underline"
+                            >
+                              <RefreshCw className="w-3 h-3" />
+                              <span>Retry</span>
+                            </button>
+                          )}
+                          {m.text.trim() && !m.isError && (
+                            <button
+                              type="button"
+                              onClick={() => handleCopyMessage(m.id, m.text)}
+                              aria-label={isCopied ? 'Copied message' : 'Copy message'}
+                              className="inline-flex items-center gap-1 text-[11px] text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition-colors"
+                            >
+                              {isCopied ? (
+                                <>
+                                  <Check className="w-3 h-3 text-emerald-500" />
+                                  <span>Copied</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Copy className="w-3 h-3" />
+                                  <span>Copy</span>
+                                </>
+                              )}
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
                   </div>
                 </div>
               );
@@ -696,7 +776,10 @@ export const AiCopilotDrawer: React.FC<AiCopilotDrawerProps> = ({
 
           {/* Active Tool Execution Indicator */}
           {activeTool && (
-            <div className="flex items-center gap-2.5 p-3 rounded-xl bg-purple-500/10 border border-purple-500/20 text-purple-600 dark:text-purple-300 text-xs font-medium animate-pulse">
+            <div
+              role="status"
+              className="flex items-center gap-2.5 p-3 rounded-xl bg-purple-500/10 border border-purple-500/20 text-purple-600 dark:text-purple-300 text-xs font-medium animate-pulse"
+            >
               <Loader2 className="w-4 h-4 animate-spin shrink-0" />
               <span>{activeTool}</span>
             </div>
@@ -717,31 +800,53 @@ export const AiCopilotDrawer: React.FC<AiCopilotDrawerProps> = ({
             <textarea
               ref={inputRef}
               rows={1}
+              maxLength={MAX_INPUT_CHARS}
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={handleKeyDownInput}
+              aria-label="Message Lunaria Copilot"
               placeholder="Ask Lunaria about your finances or budgets..."
               className="flex-1 max-h-32 min-h-[36px] bg-transparent resize-none border-0 px-2 py-1.5 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none"
             />
-            <button
-              type="submit"
-              disabled={isLoading || !input.trim()}
-              className="w-9 h-9 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 flex items-center justify-center text-white disabled:opacity-40 disabled:cursor-not-allowed hover:shadow-lg hover:shadow-purple-500/25 transition-all shrink-0"
-              title="Send (Enter)"
-            >
-              {isLoading ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
+            {isLoading ? (
+              <button
+                type="button"
+                onClick={abortActiveRequest}
+                aria-label="Stop generating"
+                title="Stop generating"
+                className="w-9 h-9 rounded-xl bg-rose-600 hover:bg-rose-500 flex items-center justify-center text-white shadow-sm transition-all shrink-0"
+              >
+                <Square className="w-3.5 h-3.5 fill-current" />
+              </button>
+            ) : (
+              <button
+                type="submit"
+                disabled={!input.trim()}
+                aria-label="Send message"
+                title="Send (Enter)"
+                className="w-9 h-9 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 flex items-center justify-center text-white disabled:opacity-40 disabled:cursor-not-allowed hover:shadow-lg hover:shadow-purple-500/25 transition-all shrink-0"
+              >
                 <Send className="w-4 h-4" />
-              )}
-            </button>
+              </button>
+            )}
           </form>
           <div className="flex items-center justify-between mt-2 px-1 text-[11px] text-slate-400">
-            <span>Press Enter to send, Shift+Enter for new line</span>
-            <span className="font-mono">⌘K</span>
+            <span>Enter to send • Shift+Enter for new line</span>
+            <div className="flex items-center gap-2">
+              <span
+                className={
+                  input.length >= MAX_INPUT_CHARS
+                    ? 'text-rose-500 font-medium'
+                    : ''
+                }
+              >
+                {input.length}/{MAX_INPUT_CHARS}
+              </span>
+              <span className="font-mono">⌘K</span>
+            </div>
           </div>
         </div>
       </div>
-    </div>
+    </Overlay>
   );
 };

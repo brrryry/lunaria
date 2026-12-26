@@ -6,7 +6,8 @@ import { TrendingUp, Loader2, Landmark } from 'lucide-react';
 const TIMEFRAMES = ['1M', '3M', '6M', '1Y', '3Y', '5Y', 'ALL'] as const;
 type Timeframe = (typeof TIMEFRAMES)[number];
 
-import { API_BASE } from '@/lib/api';
+import { apiFetch } from '@/lib/apiClient';
+import { useChartPointer } from '@/hooks/useChartPointer';
 
 interface BenchmarkSummary {
   name: string;
@@ -44,17 +45,6 @@ export const InvestmentGraphWidget: React.FC<InvestmentGraphWidgetProps> = ({
     y: number;
   } | null>(null);
 
-  const getHeaders = () => {
-    const token =
-      typeof window !== 'undefined'
-        ? localStorage.getItem('lunaria_token')
-        : null;
-    return {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    };
-  };
-
   // Check user's live tracked investment accounts
   const investAccounts = useMemo(() => {
     if (!accounts) return null;
@@ -86,14 +76,8 @@ export const InvestmentGraphWidget: React.FC<InvestmentGraphWidgetProps> = ({
 
     try {
       setIsLoading(true);
-      const res = await fetch(`${API_BASE}/stocks/portfolio?timeframe=${tf}`, {
-        headers: getHeaders(),
-        credentials: 'include',
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setPortfolioData(data);
-      }
+      const data = await apiFetch<any>(`/stocks/portfolio?timeframe=${tf}`);
+      setPortfolioData(data);
     } catch (err) {
       console.warn('Failed to load portfolio history:', err);
     } finally {
@@ -256,22 +240,21 @@ export const InvestmentGraphWidget: React.FC<InvestmentGraphWidgetProps> = ({
     };
   }, [history, showSp500, showUsStocks, showUsBonds]);
 
-  const handleMouseMove = (e: React.MouseEvent<SVGSVGElement>) => {
-    if (!svgGeometry || !svgGeometry.coords.length) return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    const mouseX = ((e.clientX - rect.left) / rect.width) * svgGeometry.width;
-
-    let closest = svgGeometry.coords[0];
-    let minDiff = Math.abs(closest.x - mouseX);
-    for (let i = 1; i < svgGeometry.coords.length; i++) {
-      const diff = Math.abs(svgGeometry.coords[i].x - mouseX);
-      if (diff < minDiff) {
-        minDiff = diff;
-        closest = svgGeometry.coords[i];
+  const handleChartIndexChange = useCallback(
+    (idx: number | null) => {
+      if (idx === null || !svgGeometry) {
+        setHoveredPoint(null);
+        return;
       }
-    }
-    setHoveredPoint(closest);
-  };
+      setHoveredPoint(svgGeometry.coords[idx] ?? null);
+    },
+    [svgGeometry],
+  );
+
+  const { pointerHandlers, touchStyle } = useChartPointer({
+    pointCount: svgGeometry?.coords.length ?? 0,
+    onIndexChange: handleChartIndexChange,
+  });
 
   return (
     <div className="glass-panel glass-panel-hover rounded-2xl p-4 sm:p-6 flex flex-col justify-between relative overflow-hidden min-w-0 max-w-full">
@@ -340,6 +323,7 @@ export const InvestmentGraphWidget: React.FC<InvestmentGraphWidgetProps> = ({
             (tf: string) => (
               <button
                 key={tf}
+                type="button"
                 onClick={() => setSelectedTimeframe(tf as Timeframe)}
                 className={`px-2 sm:px-3 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
                   selectedTimeframe === tf
@@ -368,6 +352,8 @@ export const InvestmentGraphWidget: React.FC<InvestmentGraphWidgetProps> = ({
           {/* S&P 500 Toggle */}
           {benchmarks.sp500 && (
             <button
+              type="button"
+              aria-pressed={showSp500}
               onClick={() => setShowSp500(!showSp500)}
               className={`inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-lg text-xs font-semibold transition-all border cursor-pointer ${
                 showSp500
@@ -383,6 +369,8 @@ export const InvestmentGraphWidget: React.FC<InvestmentGraphWidgetProps> = ({
           {/* US Stocks Toggle */}
           {benchmarks.usStocks && (
             <button
+              type="button"
+              aria-pressed={showUsStocks}
               onClick={() => setShowUsStocks(!showUsStocks)}
               className={`inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-lg text-xs font-semibold transition-all border cursor-pointer ${
                 showUsStocks
@@ -398,6 +386,8 @@ export const InvestmentGraphWidget: React.FC<InvestmentGraphWidgetProps> = ({
           {/* US Bonds Toggle */}
           {benchmarks.usBonds && (
             <button
+              type="button"
+              aria-pressed={showUsBonds}
               onClick={() => setShowUsBonds(!showUsBonds)}
               className={`inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-lg text-xs font-semibold transition-all border cursor-pointer ${
                 showUsBonds
@@ -419,11 +409,11 @@ export const InvestmentGraphWidget: React.FC<InvestmentGraphWidgetProps> = ({
             <Loader2 className="w-6 h-6 text-indigo-400 animate-spin" />
           </div>
         ) : !hasInvestments ? (
-          <div className="w-full h-full flex flex-col items-center justify-center text-center p-4 border border-dashed border-slate-800 rounded-xl bg-slate-950/30">
-            <div className="w-9 h-9 rounded-xl bg-slate-900 border border-slate-800 flex items-center justify-center text-slate-500 mb-2">
-              <Landmark className="w-4 h-4 text-indigo-400" />
+          <div className="w-full h-full flex flex-col items-center justify-center text-center p-4 border border-dashed border-slate-200 dark:border-slate-800 rounded-xl bg-slate-50/60 dark:bg-slate-950/30">
+            <div className="w-9 h-9 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex items-center justify-center text-slate-500 mb-2">
+              <Landmark className="w-4 h-4 text-indigo-500 dark:text-indigo-400" />
             </div>
-            <div className="text-xs font-semibold text-slate-300">
+            <div className="text-xs font-semibold text-slate-700 dark:text-slate-300">
               No Investment Accounts Linked
             </div>
             <p className="text-[11px] text-slate-500 max-w-xs mt-0.5">
@@ -431,11 +421,11 @@ export const InvestmentGraphWidget: React.FC<InvestmentGraphWidgetProps> = ({
             </p>
           </div>
         ) : !svgGeometry ? (
-          <div className="w-full h-full flex flex-col items-center justify-center text-center p-4 border border-dashed border-slate-800 rounded-xl bg-slate-950/30">
-            <div className="w-9 h-9 rounded-xl bg-slate-900 border border-slate-800 flex items-center justify-center text-slate-500 mb-2">
-              <TrendingUp className="w-4 h-4 text-emerald-400" />
+          <div className="w-full h-full flex flex-col items-center justify-center text-center p-4 border border-dashed border-slate-200 dark:border-slate-800 rounded-xl bg-slate-50/60 dark:bg-slate-950/30">
+            <div className="w-9 h-9 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex items-center justify-center text-slate-500 mb-2">
+              <TrendingUp className="w-4 h-4 text-emerald-500 dark:text-emerald-400" />
             </div>
-            <div className="text-xs font-semibold text-slate-300">
+            <div className="text-xs font-semibold text-slate-700 dark:text-slate-300">
               Building Portfolio History
             </div>
             <p className="text-[11px] text-slate-500 max-w-xs mt-0.5">
@@ -448,8 +438,8 @@ export const InvestmentGraphWidget: React.FC<InvestmentGraphWidgetProps> = ({
               viewBox={`0 0 ${svgGeometry.width} ${svgGeometry.height}`}
               className="w-full h-full overflow-visible"
               preserveAspectRatio="none"
-              onMouseMove={handleMouseMove}
-              onMouseLeave={() => setHoveredPoint(null)}
+              style={touchStyle}
+              {...pointerHandlers}
             >
               <defs>
                 <linearGradient id="invGradient" x1="0" y1="0" x2="0" y2="1">
@@ -577,27 +567,27 @@ export const InvestmentGraphWidget: React.FC<InvestmentGraphWidgetProps> = ({
                   top: `${Math.max(8, (hoveredPoint.y / svgGeometry.height) * 100)}%`,
                 }}
               >
-                <div className="text-[10px] text-slate-400 font-medium mb-1.5 border-b border-slate-800 pb-1">
+                <div className="text-[10px] text-slate-500 dark:text-slate-400 font-medium mb-1.5 border-b border-slate-200 dark:border-slate-800 pb-1">
                   {hoveredPoint.date}
                 </div>
                 <div className="space-y-1">
                   <div className="flex items-center justify-between gap-3 text-xs">
-                    <span className="flex items-center gap-1.5 text-emerald-400 font-medium">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                    <span className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 font-medium">
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 dark:bg-emerald-400" />
                       Portfolio:
                     </span>
-                    <span className="font-bold text-emerald-300">
+                    <span className="font-bold text-emerald-700 dark:text-emerald-300">
                       {hoveredPoint.percent >= 0 ? '+' : ''}{hoveredPoint.percent.toFixed(2)}%
                     </span>
                   </div>
 
                   {showSp500 && hoveredPoint.sp500Percent != null && (
                     <div className="flex items-center justify-between gap-3 text-xs">
-                      <span className="flex items-center gap-1.5 text-sky-400 font-medium">
-                        <span className="w-1.5 h-1.5 rounded-full bg-sky-400" />
+                      <span className="flex items-center gap-1.5 text-sky-600 dark:text-sky-400 font-medium">
+                        <span className="w-1.5 h-1.5 rounded-full bg-sky-500 dark:bg-sky-400" />
                         S&P 500:
                       </span>
-                      <span className="font-bold text-sky-300">
+                      <span className="font-bold text-sky-700 dark:text-sky-300">
                         {hoveredPoint.sp500Percent >= 0 ? '+' : ''}{hoveredPoint.sp500Percent.toFixed(2)}%
                       </span>
                     </div>
@@ -605,11 +595,11 @@ export const InvestmentGraphWidget: React.FC<InvestmentGraphWidgetProps> = ({
 
                   {showUsStocks && hoveredPoint.usStocksPercent != null && (
                     <div className="flex items-center justify-between gap-3 text-xs">
-                      <span className="flex items-center gap-1.5 text-amber-400 font-medium">
-                        <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
+                      <span className="flex items-center gap-1.5 text-amber-600 dark:text-amber-400 font-medium">
+                        <span className="w-1.5 h-1.5 rounded-full bg-amber-500 dark:bg-amber-400" />
                         US Stocks:
                       </span>
-                      <span className="font-bold text-amber-300">
+                      <span className="font-bold text-amber-700 dark:text-amber-300">
                         {hoveredPoint.usStocksPercent >= 0 ? '+' : ''}{hoveredPoint.usStocksPercent.toFixed(2)}%
                       </span>
                     </div>
@@ -617,11 +607,11 @@ export const InvestmentGraphWidget: React.FC<InvestmentGraphWidgetProps> = ({
 
                   {showUsBonds && hoveredPoint.usBondsPercent != null && (
                     <div className="flex items-center justify-between gap-3 text-xs">
-                      <span className="flex items-center gap-1.5 text-violet-400 font-medium">
-                        <span className="w-1.5 h-1.5 rounded-full bg-violet-400" />
+                      <span className="flex items-center gap-1.5 text-violet-600 dark:text-violet-400 font-medium">
+                        <span className="w-1.5 h-1.5 rounded-full bg-violet-500 dark:bg-violet-400" />
                         US Bonds:
                       </span>
-                      <span className="font-bold text-violet-300">
+                      <span className="font-bold text-violet-700 dark:text-violet-300">
                         {hoveredPoint.usBondsPercent >= 0 ? '+' : ''}{hoveredPoint.usBondsPercent.toFixed(2)}%
                       </span>
                     </div>
@@ -639,9 +629,11 @@ export const InvestmentGraphWidget: React.FC<InvestmentGraphWidgetProps> = ({
           {hasAnyBenchmark ? (
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               {benchmarks.sp500 && (
-                <div
+                <button
+                  type="button"
+                  aria-pressed={showSp500}
                   onClick={() => setShowSp500(!showSp500)}
-                  className={`p-3 rounded-xl border cursor-pointer transition-all ${
+                  className={`w-full text-left p-3 rounded-xl border cursor-pointer transition-all ${
                     showSp500
                       ? 'bg-sky-50 dark:bg-sky-950/20 border-sky-300 dark:border-sky-500/30 hover:border-sky-400 dark:hover:border-sky-500/50'
                       : 'bg-slate-100/60 dark:bg-slate-900/40 border-slate-200 dark:border-slate-800/60 opacity-60 hover:opacity-100'
@@ -662,13 +654,15 @@ export const InvestmentGraphWidget: React.FC<InvestmentGraphWidgetProps> = ({
                       {benchmarks.sp500.alpha >= 0 ? `+${benchmarks.sp500.alpha.toFixed(2)}% alpha` : `${benchmarks.sp500.alpha.toFixed(2)}%`}
                     </span>
                   </div>
-                </div>
+                </button>
               )}
 
               {benchmarks.usStocks && (
-                <div
+                <button
+                  type="button"
+                  aria-pressed={showUsStocks}
                   onClick={() => setShowUsStocks(!showUsStocks)}
-                  className={`p-3 rounded-xl border cursor-pointer transition-all ${
+                  className={`w-full text-left p-3 rounded-xl border cursor-pointer transition-all ${
                     showUsStocks
                       ? 'bg-amber-50 dark:bg-amber-950/20 border-amber-300 dark:border-amber-500/30 hover:border-amber-400 dark:hover:border-amber-500/50'
                       : 'bg-slate-100/60 dark:bg-slate-900/40 border-slate-200 dark:border-slate-800/60 opacity-60 hover:opacity-100'
@@ -689,13 +683,15 @@ export const InvestmentGraphWidget: React.FC<InvestmentGraphWidgetProps> = ({
                       {benchmarks.usStocks.alpha >= 0 ? `+${benchmarks.usStocks.alpha.toFixed(2)}% alpha` : `${benchmarks.usStocks.alpha.toFixed(2)}%`}
                     </span>
                   </div>
-                </div>
+                </button>
               )}
 
               {benchmarks.usBonds && (
-                <div
+                <button
+                  type="button"
+                  aria-pressed={showUsBonds}
                   onClick={() => setShowUsBonds(!showUsBonds)}
-                  className={`p-3 rounded-xl border cursor-pointer transition-all ${
+                  className={`w-full text-left p-3 rounded-xl border cursor-pointer transition-all ${
                     showUsBonds
                       ? 'bg-violet-50 dark:bg-violet-950/20 border-violet-300 dark:border-violet-500/30 hover:border-violet-400 dark:hover:border-violet-500/50'
                       : 'bg-slate-100/60 dark:bg-slate-900/40 border-slate-200 dark:border-slate-800/60 opacity-60 hover:opacity-100'
@@ -716,7 +712,7 @@ export const InvestmentGraphWidget: React.FC<InvestmentGraphWidgetProps> = ({
                       {benchmarks.usBonds.alpha >= 0 ? `+${benchmarks.usBonds.alpha.toFixed(2)}% alpha` : `${benchmarks.usBonds.alpha.toFixed(2)}%`}
                     </span>
                   </div>
-                </div>
+                </button>
               )}
             </div>
           ) : (

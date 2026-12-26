@@ -311,12 +311,31 @@ export function deduplicateTransactionsList<T extends {
     return uniqueItems;
   }
 
-  const supersededPendingIds = new Set<string>();
+  const supersededPendingKeys = new Set<string>();
 
-  for (const pending of pendingItems) {
+  const parseDateMidnightMs = (rawDate: string): number => {
+    if (!rawDate) return NaN;
+    const datePart = rawDate.slice(0, 10);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(datePart)) {
+      return Date.parse(`${datePart}T00:00:00Z`);
+    }
+    return Date.parse(rawDate);
+  };
+
+  const getPendingKey = (tx: T, index: number): string => {
+    if (tx.id) return `id:${tx.id}`;
+    if (tx.plaidTransactionId) return `plaid:${tx.plaidTransactionId}`;
+    return `idx:${index}`;
+  };
+
+  for (let i = 0; i < uniqueItems.length; i++) {
+    const pending = uniqueItems[i];
+    if (!pending.pending) continue;
+
     const pAcc = pending.accountId || pending.account;
     const pAmt = Number(pending.amount);
-    const pDate = new Date(pending.date).getTime();
+    const pDate = parseDateMidnightMs(pending.date);
+    if (Number.isNaN(pDate)) continue;
 
     const match = postedItems.find((posted) => {
       const tAcc = posted.accountId || posted.account;
@@ -327,12 +346,11 @@ export function deduplicateTransactionsList<T extends {
       const isTip = tAmt >= pAmt && pAmt > 0 && (tAmt - pAmt) <= 0.5 * pAmt;
       if (!exactAmount && !isTip) return false;
 
-      const tDate = new Date(posted.date).getTime();
+      const tDate = parseDateMidnightMs(posted.date);
+      if (Number.isNaN(tDate)) return false;
+
       const diffDays = Math.abs(tDate - pDate) / (1000 * 60 * 60 * 24);
       if (diffDays > 7) return false;
-
-      // Exact amount on same date and same account is an instant match
-      if (exactAmount && diffDays === 0) return true;
 
       const pName = (pending.merchantName || pending.name || '').toLowerCase().trim();
       const tName = (posted.merchantName || posted.name || '').toLowerCase().trim();
@@ -345,16 +363,19 @@ export function deduplicateTransactionsList<T extends {
       );
     });
 
-    if (match && pending.id) {
-      supersededPendingIds.add(pending.id);
+    if (match) {
+      supersededPendingKeys.add(getPendingKey(pending, i));
     }
   }
 
-  if (supersededPendingIds.size === 0) {
+  if (supersededPendingKeys.size === 0) {
     return uniqueItems;
   }
 
-  return uniqueItems.filter((tx) => !tx.id || !supersededPendingIds.has(tx.id));
+  return uniqueItems.filter((tx, index) => {
+    if (!tx.pending) return true;
+    return !supersededPendingKeys.has(getPendingKey(tx, index));
+  });
 }
 
 export interface TransactionsPageResponse<T = any> {
@@ -369,6 +390,7 @@ export interface FetchAllTransactionsOptions {
   pageSize?: number;
   maxPages?: number;
   fetchImpl?: typeof fetch;
+  signal?: AbortSignal;
 }
 
 export async function fetchAllTransactions<
@@ -386,7 +408,7 @@ export async function fetchAllTransactions<
 >(
   apiBase: string,
   options: FetchAllTransactionsOptions = {},
-): Promise<T[] | null> {
+): Promise<T[]> {
   const pageSize = options.pageSize ?? 1000;
   const maxPages = options.maxPages ?? 50;
   const fetchFn = options.fetchImpl ?? fetch;
@@ -397,12 +419,11 @@ export async function fetchAllTransactions<
   for (let page = 0; page < maxPages; page++) {
     const res = await fetchFn(
       `${apiBase}/transactions?limit=${pageSize}&offset=${offset}`,
-      { credentials: 'include' },
+      { credentials: 'include', signal: options.signal },
     );
 
     if (!res.ok) {
-      if (page === 0) return null;
-      break;
+      throw new Error(`Failed to fetch transactions (HTTP ${res.status})`);
     }
 
     const data: TransactionsPageResponse<T> = await res.json();

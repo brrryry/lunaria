@@ -1,13 +1,19 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
+import { ApiError, apiFetch } from '@/lib/apiClient';
+import { detectPlatform } from '@/lib/pwa';
 
-import { API_BASE } from '@/lib/api';
+export type WebPushUnsupportedReason =
+  | 'insecure-context'
+  | 'ios-requires-install'
+  | 'browser-unsupported'
+  | null;
 
 function urlBase64ToUint8Array(base64String: string) {
   const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
   const base64 = (base64String + padding)
-    .replace(/\-/g, '+')
+    .replace(/-/g, '+')
     .replace(/_/g, '/');
 
   const rawData = window.atob(base64);
@@ -21,48 +27,50 @@ function urlBase64ToUint8Array(base64String: string) {
 
 export function useWebPush() {
   const [isSupported, setIsSupported] = useState(false);
+  const [unsupportedReason, setUnsupportedReason] =
+    useState<WebPushUnsupportedReason>(null);
   const [permission, setPermission] = useState<NotificationPermission>('default');
   const [isSubscribed, setIsSubscribed] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const getHeaders = useCallback(() => {
-    const token =
-      typeof window !== 'undefined'
-        ? localStorage.getItem('lunaria_token')
-        : null;
-    return {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    };
-  }, []);
-
-  // Check support and current subscription status on mount
   useEffect(() => {
-    if (
-      typeof window !== 'undefined' &&
-      'serviceWorker' in navigator &&
-      'PushManager' in window &&
-      'Notification' in window
-    ) {
-      setIsSupported(true);
-      setPermission(Notification.permission);
+    if (typeof window === 'undefined') return;
 
-      // Register SW if not already registered
-      navigator.serviceWorker
-        .register('/sw.js')
-        .then((reg) => {
-          return reg.pushManager.getSubscription();
-        })
-        .then((sub) => {
-          if (sub) {
-            setIsSubscribed(true);
-          }
-        })
-        .catch((err) => {
-          console.warn('Service Worker registration note:', err);
-        });
+    const platform = detectPlatform();
+    if (!platform.isSecureContext) {
+      setUnsupportedReason('insecure-context');
+      return;
     }
+
+    if (platform.isIos && !platform.isStandalone) {
+      setUnsupportedReason('ios-requires-install');
+      return;
+    }
+
+    if (
+      !('serviceWorker' in navigator) ||
+      !('PushManager' in window) ||
+      !('Notification' in window)
+    ) {
+      setUnsupportedReason('browser-unsupported');
+      return;
+    }
+
+    setIsSupported(true);
+    setUnsupportedReason(null);
+    setPermission(Notification.permission);
+
+    navigator.serviceWorker.ready
+      .then((reg) => reg.pushManager.getSubscription())
+      .then((sub) => {
+        if (sub) {
+          setIsSubscribed(true);
+        }
+      })
+      .catch((err) => {
+        console.warn('Service Worker readiness note:', err);
+      });
   }, []);
 
   const subscribeToPush = useCallback(async () => {
@@ -73,9 +81,9 @@ export function useWebPush() {
 
     setLoading(true);
     setErrorMessage(null);
+    let createdSubscription: PushSubscription | null = null;
 
     try {
-      // 1. Request permission
       const perm = await Notification.requestPermission();
       setPermission(perm);
 
@@ -84,57 +92,54 @@ export function useWebPush() {
         return false;
       }
 
-      // 2. Fetch VAPID public key
-      const keyRes = await fetch(`${API_BASE}/notifications/push/vapid-public-key`, {
-        headers: getHeaders(),
-        credentials: 'include',
-      });
-      const keyData = await keyRes.json();
+      const keyData = await apiFetch<{ publicKey?: string }>(
+        '/notifications/push/vapid-public-key',
+      );
       const vapidPublicKey = keyData?.publicKey;
 
       if (!vapidPublicKey) {
         throw new Error('Server VAPID public key is not configured');
       }
 
-      // 3. Register SW & subscribe PushManager
       const registration = await navigator.serviceWorker.ready;
       const convertedVapidKey = urlBase64ToUint8Array(vapidPublicKey);
 
-      const subscription = await registration.pushManager.subscribe({
+      createdSubscription = await registration.pushManager.subscribe({
         userVisibleOnly: true,
         applicationServerKey: convertedVapidKey,
       });
 
-      const subJson = subscription.toJSON();
+      const subJson = createdSubscription.toJSON();
 
-      // 4. Send subscription to Lunaria backend
-      const res = await fetch(`${API_BASE}/notifications/push/subscribe`, {
+      await apiFetch('/notifications/push/subscribe', {
         method: 'POST',
-        headers: getHeaders(),
-        credentials: 'include',
-        body: JSON.stringify({
+        body: {
           platform: 'web',
-          token: subscription.endpoint,
-          endpoint: subscription.endpoint,
+          token: createdSubscription.endpoint,
+          endpoint: createdSubscription.endpoint,
           keys: subJson.keys,
           userAgent: navigator.userAgent,
-        }),
+        },
       });
-
-      if (!res.ok) {
-        throw new Error('Failed to register push subscription with Lunaria API');
-      }
 
       setIsSubscribed(true);
       return true;
-    } catch (err: any) {
+    } catch (err: unknown) {
+      // Roll back orphaned browser subscription if backend registration failed
+      if (createdSubscription) {
+        await createdSubscription.unsubscribe().catch(() => {});
+      }
+      const message =
+        err instanceof ApiError || err instanceof Error
+          ? err.message
+          : 'Failed to subscribe to push notifications';
       console.error('Error subscribing to push:', err);
-      setErrorMessage(err.message || 'Failed to subscribe to push notifications');
+      setErrorMessage(message);
       return false;
     } finally {
       setLoading(false);
     }
-  }, [isSupported, getHeaders]);
+  }, [isSupported]);
 
   const unsubscribeFromPush = useCallback(async () => {
     setLoading(true);
@@ -145,30 +150,31 @@ export function useWebPush() {
       const subscription = await registration.pushManager.getSubscription();
 
       if (subscription) {
-        await subscription.unsubscribe();
-
-        // Notify backend
-        await fetch(`${API_BASE}/notifications/push/unsubscribe`, {
+        await apiFetch('/notifications/push/unsubscribe', {
           method: 'POST',
-          headers: getHeaders(),
-          credentials: 'include',
-          body: JSON.stringify({ token: subscription.endpoint }),
+          body: { token: subscription.endpoint },
         });
+        await subscription.unsubscribe();
       }
 
       setIsSubscribed(false);
       return true;
-    } catch (err: any) {
+    } catch (err: unknown) {
+      const message =
+        err instanceof ApiError || err instanceof Error
+          ? err.message
+          : 'Failed to unsubscribe from push notifications';
       console.error('Error unsubscribing from push:', err);
-      setErrorMessage(err.message || 'Failed to unsubscribe');
+      setErrorMessage(message);
       return false;
     } finally {
       setLoading(false);
     }
-  }, [getHeaders]);
+  }, []);
 
   return {
     isSupported,
+    unsupportedReason,
     permission,
     isSubscribed,
     loading,

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Sidebar } from '@/components/Sidebar';
 import { Header } from '@/components/Header';
 import { NetWorthWidget } from '@/components/widgets/NetWorthWidget';
@@ -21,8 +21,19 @@ import { LoginView } from '@/components/views/LoginView';
 import { PlaidConnectModal } from '@/components/PlaidConnectModal';
 import { AiCopilotDrawer } from '@/components/ai/AiCopilotDrawer';
 import { fetchAllTransactions } from '@/lib/transactions';
-import { User, WidgetConfig } from '@lunaria/types';
+import { User, UserPreferences, WidgetConfig } from '@lunaria/types';
 import { usePreferences } from '@/context/PreferencesContext';
+import { API_BASE, apiFetch, onUnauthorized } from '@/lib/apiClient';
+import {
+  USER_STORAGE_KEYS,
+  clearUserStorage,
+  readRawStorage,
+  readStorage,
+  removeStorage,
+  writeRawStorage,
+  writeStorage,
+} from '@/lib/storage';
+import { ErrorBanner } from '@/components/ui/ErrorBanner';
 import {
   Loader2,
   GripVertical,
@@ -58,8 +69,6 @@ const WIDGET_TARGET_TAB: Record<string, { tab: string; label: string }> = {
   recurring_expenses: { tab: 'recurring', label: 'Recurring' },
 };
 
-import { API_BASE } from '@/lib/api';
-
 const VALID_TABS = [
   'dashboard',
   'transactions',
@@ -73,10 +82,9 @@ const VALID_TABS = [
 
 export default function DashboardPage() {
   const [user, setUser] = useState<User | null>(null);
-  const [authToken, setAuthToken] = useState<string | null>(null);
   const [isAuthChecking, setIsAuthChecking] = useState(true);
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
-  const { preferences } = usePreferences();
+  const { preferences, hydratePreferences, resetPreferences } = usePreferences();
 
   const [activeTab, setActiveTab] = useState<string>(() => {
     if (typeof window !== 'undefined') {
@@ -84,18 +92,16 @@ export default function DashboardPage() {
       if (VALID_TABS.includes(hash as any)) {
         return hash;
       }
-      const saved = localStorage.getItem('lunaria_active_tab');
+      const saved = readRawStorage(USER_STORAGE_KEYS.activeTab);
       if (saved && VALID_TABS.includes(saved as any)) {
         return saved;
       }
-      try {
-        const rawPrefs = localStorage.getItem('lunaria_user_preferences');
-        const parsedPrefs = rawPrefs ? JSON.parse(rawPrefs) : null;
-        if (parsedPrefs?.defaultTab && VALID_TABS.includes(parsedPrefs.defaultTab)) {
-          return parsedPrefs.defaultTab;
-        }
-      } catch {
-        // ignore
+      const parsedPrefs = readStorage<Partial<UserPreferences> | null>(
+        USER_STORAGE_KEYS.preferences,
+        null,
+      );
+      if (parsedPrefs?.defaultTab && VALID_TABS.includes(parsedPrefs.defaultTab)) {
+        return parsedPrefs.defaultTab;
       }
     }
     return 'dashboard';
@@ -105,7 +111,7 @@ export default function DashboardPage() {
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const hasHash = Boolean(window.location.hash.replace('#', ''));
-    const hasSavedTab = Boolean(localStorage.getItem('lunaria_active_tab'));
+    const hasSavedTab = Boolean(readRawStorage(USER_STORAGE_KEYS.activeTab));
     if (!hasHash && !hasSavedTab && preferences.defaultTab && VALID_TABS.includes(preferences.defaultTab)) {
       setActiveTab(preferences.defaultTab);
     }
@@ -115,7 +121,7 @@ export default function DashboardPage() {
     if (VALID_TABS.includes(tab as any)) {
       setActiveTab(tab);
       if (typeof window !== 'undefined') {
-        localStorage.setItem('lunaria_active_tab', tab);
+        writeRawStorage(USER_STORAGE_KEYS.activeTab, tab);
         window.history.replaceState(null, '', `#${tab}`);
       }
     }
@@ -126,7 +132,7 @@ export default function DashboardPage() {
       const hash = window.location.hash.replace('#', '');
       if (VALID_TABS.includes(hash as any)) {
         setActiveTab(hash);
-        localStorage.setItem('lunaria_active_tab', hash);
+        writeRawStorage(USER_STORAGE_KEYS.activeTab, hash);
       }
     };
     window.addEventListener('hashchange', handleHashChange);
@@ -138,6 +144,7 @@ export default function DashboardPage() {
   // Global keyboard shortcut: Cmd+K / Ctrl+K opens AI Copilot
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.isComposing || preferences.showCopilot === false) return;
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setIsCopilotOpen((prev) => !prev);
@@ -145,7 +152,7 @@ export default function DashboardPage() {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
+  }, [preferences.showCopilot]);
 
   const [isPlaidModalOpen, setIsPlaidModalOpen] = useState(false);
   const [updateItem, setUpdateItem] = useState<{
@@ -155,7 +162,10 @@ export default function DashboardPage() {
   const [accounts, setAccounts] = useState<any[]>([]);
   const [transactions, setTransactions] = useState<any[]>([]);
   const [isLiveConnected, setIsLiveConnected] = useState<boolean>(false);
+  const [dashboardError, setDashboardError] = useState<string | null>(null);
   const [txFilterPreset, setTxFilterPreset] = useState<TransactionsFilterPreset | null>(null);
+  const fetchControllerRef = useRef<AbortController | null>(null);
+  const fetchRequestIdRef = useRef(0);
 
   const navigateToTransactionsWithFilter = useCallback(
     (preset: Omit<TransactionsFilterPreset, 'key'>) => {
@@ -167,14 +177,9 @@ export default function DashboardPage() {
 
   // Modular / Movable Dashboard Widgets State
   const [widgetsLayout, setWidgetsLayout] = useState<WidgetConfig[]>(() => {
-    if (typeof window !== 'undefined') {
-      try {
-        const saved = localStorage.getItem('lunaria_dashboard_widgets');
-        if (saved) {
-          const parsed = JSON.parse(saved);
-          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-        }
-      } catch { }
+    const saved = readStorage<WidgetConfig[] | null>(USER_STORAGE_KEYS.widgets, null);
+    if (Array.isArray(saved) && saved.length > 0) {
+      return saved;
     }
     return DEFAULT_WIDGETS;
   });
@@ -185,15 +190,11 @@ export default function DashboardPage() {
   const persistWidgetsLayout = useCallback(async (nextLayout: WidgetConfig[]) => {
     const normalized = nextLayout.map((w, idx) => ({ ...w, order: idx }));
     setWidgetsLayout(normalized);
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('lunaria_dashboard_widgets', JSON.stringify(normalized));
-    }
+    writeStorage(USER_STORAGE_KEYS.widgets, normalized);
     try {
-      await fetch(`${API_BASE}/widgets`, {
+      await apiFetch('/widgets', {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({ widgets: normalized }),
+        body: { widgets: normalized },
       });
     } catch {
       // Offline / non-blocking
@@ -277,59 +278,74 @@ export default function DashboardPage() {
 
   // Fetch real data from backend
   const fetchDashboardData = useCallback(async () => {
+    fetchControllerRef.current?.abort();
+    const controller = new AbortController();
+    fetchControllerRef.current = controller;
+    const requestId = ++fetchRequestIdRef.current;
+
+    setDashboardError(null);
+
     try {
       // Fetch accounts, paginated transactions, and widget layout in parallel with session credentials
-      const [accRes, allTransactions, widgetsRes] = await Promise.all([
-        fetch(`${API_BASE}/transactions/accounts`, { credentials: 'include' }),
-        fetchAllTransactions(API_BASE),
-        fetch(`${API_BASE}/widgets`, { credentials: 'include' }),
+      const [accData, allTransactions, wData] = await Promise.all([
+        apiFetch<any[]>('/transactions/accounts', { signal: controller.signal }),
+        fetchAllTransactions(API_BASE, { signal: controller.signal }),
+        apiFetch<WidgetConfig[]>('/widgets', { signal: controller.signal }).catch(() => null),
       ]);
 
-      if (accRes.ok) {
-        const accData = await accRes.json();
-        setAccounts(accData || []);
-        setIsLiveConnected(Boolean(accData && accData.length > 0));
+      if (requestId !== fetchRequestIdRef.current || controller.signal.aborted) {
+        return;
       }
 
-      if (allTransactions !== null) {
-        setTransactions(allTransactions);
-      }
+      setAccounts(accData || []);
+      setIsLiveConnected(Boolean(accData && accData.length > 0));
+      setTransactions(allTransactions);
 
-      if (widgetsRes.ok) {
-        const wData = await widgetsRes.json();
-        if (Array.isArray(wData) && wData.length > 0) {
-          setWidgetsLayout(wData);
-          if (typeof window !== 'undefined') {
-            localStorage.setItem('lunaria_dashboard_widgets', JSON.stringify(wData));
-          }
-        }
+      if (Array.isArray(wData) && wData.length > 0) {
+        setWidgetsLayout(wData);
+        writeStorage(USER_STORAGE_KEYS.widgets, wData);
       }
-    } catch (err) {
+    } catch (err: any) {
+      if (err?.name === 'AbortError' || controller.signal.aborted) {
+        return;
+      }
+      if (requestId !== fetchRequestIdRef.current) {
+        return;
+      }
       console.warn('Backend API not yet reachable:', err);
+      setDashboardError(
+        err?.message || 'Unable to load your financial data. Please try again.',
+      );
     }
   }, []);
+
+  // Subscribe to global 401 unauthorized events
+  useEffect(() => {
+    return onUnauthorized(() => {
+      fetchControllerRef.current?.abort();
+      clearUserStorage();
+      resetPreferences();
+      setUser(null);
+      setAccounts([]);
+      setTransactions([]);
+      setIsLiveConnected(false);
+      setDashboardError(null);
+    });
+  }, [resetPreferences]);
 
   // Check authentication status on mount via HttpOnly session cookie
   useEffect(() => {
     async function checkAuth() {
       // Clean up legacy localStorage tokens
-      if (typeof window !== 'undefined') {
-        localStorage.removeItem('lunaria_token');
-      }
+      removeStorage(USER_STORAGE_KEYS.legacyToken);
 
       try {
-        const res = await fetch(`${API_BASE}/auth/me`, {
-          credentials: 'include',
+        const data = await apiFetch<{ user: User }>('/auth/me', {
+          suppressUnauthorizedEvent: true,
         });
-
-        if (res.ok) {
-          const data = await res.json();
-          setUser(data.user);
-          fetchDashboardData();
-        } else {
-          setUser(null);
-          setAuthToken(null);
-        }
+        setUser(data.user);
+        hydratePreferences();
+        fetchDashboardData();
       } catch (err) {
         console.warn('Could not verify auth session:', err);
         setUser(null);
@@ -345,33 +361,38 @@ export default function DashboardPage() {
     };
     window.addEventListener('lunaria:transactions_updated', handleTxUpdate);
     return () => {
+      fetchControllerRef.current?.abort();
       window.removeEventListener('lunaria:transactions_updated', handleTxUpdate);
     };
-  }, [fetchDashboardData]);
+  }, [fetchDashboardData, hydratePreferences]);
 
   const handleLoginSuccess = (_token: string, loggedInUser: User) => {
-    if (typeof window !== 'undefined') {
-      localStorage.removeItem('lunaria_token');
-    }
+    removeStorage(USER_STORAGE_KEYS.legacyToken);
     setUser(loggedInUser);
+    hydratePreferences();
     fetchDashboardData();
   };
 
   const handleSignOut = async () => {
+    fetchControllerRef.current?.abort();
+    clearUserStorage();
+    resetPreferences();
     if (typeof window !== 'undefined') {
-      localStorage.removeItem('lunaria_token');
       document.cookie = 'lunaria_token=; path=/; max-age=0; SameSite=Lax';
     }
     try {
-      await fetch(`${API_BASE}/auth/logout`, {
+      await apiFetch('/auth/logout', {
         method: 'POST',
-        credentials: 'include',
+        suppressUnauthorizedEvent: true,
       });
-    } catch { }
+    } catch {
+      // Ignore logout request errors
+    }
     setUser(null);
-    setAuthToken(null);
     setAccounts([]);
     setTransactions([]);
+    setIsLiveConnected(false);
+    setDashboardError(null);
   };
 
   // 1. Initial Authentication Check Loader
@@ -395,7 +416,9 @@ export default function DashboardPage() {
     return <LoginView onSuccess={handleLoginSuccess} />;
   }
 
-  const userFirstName = user.fullName ? user.fullName.split(' ')[0] : 'Alex';
+  const userFirstName = user.fullName?.trim()
+    ? user.fullName.trim().split(' ')[0]
+    : user.email?.split('@')[0] || 'there';
 
   // 3. Authenticated -> Render Full Dashboard
   const renderActiveView = () => {
@@ -495,9 +518,9 @@ export default function DashboardPage() {
                 />
               );
             case 'budget_progress':
-              return <BudgetSnapshotWidget />;
+              return <BudgetSnapshotWidget onNavigate={handleSelectTab} />;
             case 'recurring_expenses':
-              return <UpcomingBillsWidget />;
+              return <UpcomingBillsWidget onNavigate={handleSelectTab} />;
             default:
               return null;
           }
@@ -706,6 +729,13 @@ export default function DashboardPage() {
         {/* Scrollable View Area */}
         <div className="flex-1 overflow-y-auto overflow-x-hidden min-w-0 max-w-full">
           <main className="p-3 sm:p-4 md:p-8 max-w-7xl mx-auto w-full min-w-0 pb-8">
+            {dashboardError && (
+              <ErrorBanner
+                message={dashboardError}
+                onRetry={fetchDashboardData}
+                className="mb-4"
+              />
+            )}
             {renderActiveView()}
           </main>
         </div>

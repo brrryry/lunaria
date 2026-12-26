@@ -10,6 +10,8 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import { isTransferOrCreditCardPayment } from '@/lib/transactions';
+import { Money } from '@/components/ui/Money';
+import { useChartPointer } from '@/hooks/useChartPointer';
 
 export type AggregationPeriod = 'monthly' | 'quarterly' | 'yearly';
 
@@ -221,6 +223,11 @@ export const CashFlowWidget: React.FC<CashFlowWidgetProps> = ({
       ? periodBuckets[hoveredIndex]
       : null;
 
+  const { pointerHandlers, touchStyle } = useChartPointer({
+    pointCount: periodBuckets.length,
+    onIndexChange: setHoveredIndex,
+  });
+
   return (
     <div className="glass-panel glass-panel-hover rounded-2xl p-4 sm:p-5 flex flex-col h-full min-w-0">
       {/* 1. Header */}
@@ -268,7 +275,7 @@ export const CashFlowWidget: React.FC<CashFlowWidgetProps> = ({
           const cents = (totalCents % 100).toString().padStart(2, '0');
           return (
             <div
-              className={`text-2xl sm:text-3xl font-extrabold tracking-tight mb-1 ${
+              className={`privacy-amount text-2xl sm:text-3xl font-extrabold tracking-tight mb-1 ${
                 isPositive ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
               }`}
             >
@@ -375,7 +382,11 @@ export const CashFlowWidget: React.FC<CashFlowWidgetProps> = ({
           {/* Histogram Chart Canvas & Tooltip Container */}
           <div className="relative">
             {periodBuckets.length > 0 ? (
-              <div className="flex items-end justify-between gap-1.5 sm:gap-2 h-24 pt-2 px-1">
+              <div
+                className="flex items-end justify-between gap-1.5 sm:gap-2 h-24 pt-2 px-1"
+                style={touchStyle}
+                {...pointerHandlers}
+              >
                 {periodBuckets.map((bucket, idx) => {
                   const incHeight = Math.max(
                     bucket.income > 0 ? 6 : 0,
@@ -442,24 +453,16 @@ export const CashFlowWidget: React.FC<CashFlowWidgetProps> = ({
                     {hoveredBucket.fullLabel}
                   </span>
                   <div className="flex items-center gap-2.5 mt-0.5 text-[11px] font-bold">
-                    <span className="text-emerald-400">
-                      +${hoveredBucket.income.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}
-                    </span>
+                    <Money amount={hoveredBucket.income} showSign className="text-emerald-400" />
                     <span className="text-slate-600">/</span>
-                    <span className="text-rose-400">
-                      -${hoveredBucket.expenses.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}
-                    </span>
+                    <Money amount={-hoveredBucket.expenses} showSign className="text-rose-400" />
                     <span className="text-slate-600">|</span>
                     <span
                       className={
                         hoveredBucket.net >= 0 ? 'text-indigo-300' : 'text-rose-400'
                       }
                     >
-                      {hoveredBucket.net >= 0 ? 'Net +' : 'Net -'}$
-                      {Math.abs(hoveredBucket.net).toLocaleString(undefined, {
-                        minimumFractionDigits: 0,
-                        maximumFractionDigits: 0,
-                      })}
+                      Net <Money amount={hoveredBucket.net} showSign />
                     </span>
                   </div>
                 </div>
@@ -488,23 +491,27 @@ export const CashFlowWidget: React.FC<CashFlowWidgetProps> = ({
       <div className="grid grid-cols-3 gap-2 pt-1">
         <div className="p-2 rounded-xl bg-slate-100/70 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-800/60 flex flex-col justify-center">
           <div className="text-[10px] text-slate-500 dark:text-slate-400 font-medium truncate">Income</div>
-          <div className="text-xs sm:text-sm font-bold text-emerald-600 dark:text-emerald-400 truncate">
-            ${income.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}
-          </div>
+          <Money
+            amount={income}
+            className="text-xs sm:text-sm font-bold text-emerald-600 dark:text-emerald-400 truncate"
+          />
         </div>
 
         <div className="p-2 rounded-xl bg-slate-100/70 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-800/60 flex flex-col justify-center">
           <div className="text-[10px] text-slate-500 dark:text-slate-400 font-medium truncate">Outflows</div>
-          <div className="text-xs sm:text-sm font-bold text-rose-600 dark:text-rose-400 truncate">
-            ${expenses.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}
-          </div>
+          <Money
+            amount={expenses}
+            className="text-xs sm:text-sm font-bold text-rose-600 dark:text-rose-400 truncate"
+          />
         </div>
 
         <div className="p-2 rounded-xl bg-slate-100/70 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-800/60 flex flex-col justify-center">
           <div className="text-[10px] text-slate-500 dark:text-slate-400 font-medium truncate">Net Surplus</div>
-          <div className={`text-xs sm:text-sm font-bold truncate ${isPositive ? 'text-indigo-600 dark:text-indigo-300' : 'text-rose-600 dark:text-rose-400'}`}>
-            {isPositive ? '+' : '-'}${Math.abs(netCashFlow).toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}
-          </div>
+          <Money
+            amount={netCashFlow}
+            showSign
+            className={`text-xs sm:text-sm font-bold truncate ${isPositive ? 'text-indigo-600 dark:text-indigo-300' : 'text-rose-600 dark:text-rose-400'}`}
+          />
         </div>
       </div>
     </div>

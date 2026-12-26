@@ -16,10 +16,9 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import { useWebPush } from '@/hooks/useWebPush';
+import { apiFetch } from '@/lib/apiClient';
 import {
-  API_BASE,
   DEFAULT_NOTIFICATION_PREFERENCES,
-  getAuthHeaders,
   type NotificationPreferences,
 } from './types';
 
@@ -78,6 +77,7 @@ export const NotificationSettings: React.FC = () => {
 
   const {
     isSupported: isPushSupported,
+    unsupportedReason,
     permission: pushPermission,
     isSubscribed: isPushSubscribed,
     loading: pushLoading,
@@ -88,16 +88,10 @@ export const NotificationSettings: React.FC = () => {
 
   const fetchPreferences = useCallback(async () => {
     try {
-      const res = await fetch(`${API_BASE}/notifications/preferences`, {
-        headers: getAuthHeaders(),
-        credentials: 'include',
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setPrefs(data);
-        setDepositAmountInput(String(Math.round(Number(data.depositMinAmount) || 500)));
-        setExpenseAmountInput(String(Math.round(Number(data.expenseMinAmount) || 500)));
-      }
+      const data = await apiFetch<NotificationPreferences>('/notifications/preferences');
+      setPrefs(data);
+      setDepositAmountInput(String(Math.round(Number(data.depositMinAmount) || 500)));
+      setExpenseAmountInput(String(Math.round(Number(data.expenseMinAmount) || 500)));
     } catch (err) {
       console.warn('Failed to load notification preferences:', err);
     }
@@ -112,16 +106,12 @@ export const NotificationSettings: React.FC = () => {
     setPrefs(updated);
 
     try {
-      const res = await fetch(`${API_BASE}/notifications/preferences`, {
+      await apiFetch('/notifications/preferences', {
         method: 'PUT',
-        headers: getAuthHeaders(),
-        credentials: 'include',
-        body: JSON.stringify({ [key]: value }),
+        body: { [key]: value },
       });
-      if (res.ok) {
-        setSavedField(key);
-        setTimeout(() => setSavedField(null), 2000);
-      }
+      setSavedField(key);
+      setTimeout(() => setSavedField(null), 2000);
     } catch (err) {
       console.warn('Failed to save preference:', err);
     }
@@ -281,6 +271,18 @@ export const NotificationSettings: React.FC = () => {
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 flex items-center gap-1">
                   <Check className="w-2.5 h-2.5" /> Active on this Device
                 </span>
+              ) : unsupportedReason === 'insecure-context' ? (
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30">
+                  HTTPS Required
+                </span>
+              ) : unsupportedReason === 'ios-requires-install' ? (
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30">
+                  Install Required (iOS)
+                </span>
+              ) : unsupportedReason === 'browser-unsupported' ? (
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border border-slate-300 dark:border-slate-700">
+                  Unsupported Browser
+                </span>
               ) : pushPermission === 'denied' ? (
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30">
                   Permission Blocked
@@ -294,6 +296,12 @@ export const NotificationSettings: React.FC = () => {
             <p className="text-[11px] text-slate-500 dark:text-slate-400">
               {isPushSubscribed
                 ? 'This browser will receive native OS notifications (RFC 8291 VAPID) even when Lunaria is closed.'
+                : unsupportedReason === 'insecure-context'
+                ? 'Web Push requires HTTPS (or localhost). Access Lunaria over HTTPS to enable browser push notifications.'
+                : unsupportedReason === 'ios-requires-install'
+                ? 'On iOS, tap Share → Add to Home Screen in Safari and open Lunaria from your Home Screen to enable push notifications.'
+                : unsupportedReason === 'browser-unsupported'
+                ? 'This browser does not support Service Worker or Web Push notifications.'
                 : pushPermission === 'denied'
                 ? 'Notifications are blocked in your browser site permissions. Click the lock icon in your address bar to re-enable.'
                 : 'Subscribe this device via Web Push API to receive instant OS desktop & browser push alerts.'}

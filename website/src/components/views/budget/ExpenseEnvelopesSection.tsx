@@ -11,6 +11,7 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import { CategoryBudgetEntry, Category } from '@lunaria/types';
+import { Money } from '@/components/ui/Money';
 import { ExpenseFilter, ExpenseFilterCounts } from './types';
 import { formatCurrency } from './utils';
 
@@ -63,9 +64,11 @@ export const ExpenseEnvelopesSection: React.FC<ExpenseEnvelopesSectionProps> = (
 
   return (
     <div className="glass-panel rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-800/80 shadow-sm">
-      <div
+      <button
+        type="button"
         onClick={onToggleCollapse}
-        className="flex items-center justify-between px-5 py-4 bg-slate-50/70 dark:bg-slate-900/60 border-b border-slate-200/80 dark:border-slate-800/80 cursor-pointer select-none"
+        aria-expanded={!isCollapsed}
+        className="w-full text-left flex items-center justify-between px-5 py-4 bg-slate-50/70 dark:bg-slate-900/60 border-b border-slate-200/80 dark:border-slate-800/80 cursor-pointer select-none"
       >
         <div className="flex items-center gap-3">
           <div className="w-8 h-8 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400 flex items-center justify-center">
@@ -90,9 +93,9 @@ export const ExpenseEnvelopesSection: React.FC<ExpenseEnvelopesSectionProps> = (
               Spent / Budgeted
             </span>
             <span className="text-sm font-extrabold font-mono text-slate-900 dark:text-white">
-              ${formatCurrency(totalActualExpenses)}
+              <Money amount={totalActualExpenses} />
               <span className="text-slate-400 dark:text-slate-500 font-normal text-xs">
-                {' '}/ ${formatCurrency(totalBudgetedExpenses)}
+                {' '}/ <Money amount={totalBudgetedExpenses} />
               </span>
             </span>
           </div>
@@ -102,7 +105,7 @@ export const ExpenseEnvelopesSection: React.FC<ExpenseEnvelopesSectionProps> = (
             <ChevronUp className="w-4 h-4 text-slate-400" />
           )}
         </div>
-      </div>
+      </button>
 
       {!isCollapsed && (
         <>
@@ -202,7 +205,7 @@ export const ExpenseEnvelopesSection: React.FC<ExpenseEnvelopesSectionProps> = (
                                 ) : (
                                   <Repeat className="w-2.5 h-2.5" />
                                 )}
-                                ${Math.round(cat.committedRecurring || 0)} rec
+                                <span className="privacy-amount">${Math.round(cat.committedRecurring || 0)}</span> rec
                               </span>
                             </>
                           )}
@@ -210,7 +213,7 @@ export const ExpenseEnvelopesSection: React.FC<ExpenseEnvelopesSectionProps> = (
                             <>
                               <span>·</span>
                               <span className="text-emerald-600 dark:text-emerald-400 font-semibold">
-                                +${Math.round(cat.rolloverBalance || 0)} rollover
+                                +<span className="privacy-amount">${Math.round(cat.rolloverBalance || 0)}</span> rollover
                               </span>
                             </>
                           )}
@@ -218,7 +221,7 @@ export const ExpenseEnvelopesSection: React.FC<ExpenseEnvelopesSectionProps> = (
                             <>
                               <span>·</span>
                               <span className="text-slate-500 dark:text-slate-400 font-medium">
-                                3M avg ${cat.threeMonthAvg?.toLocaleString(undefined, { maximumFractionDigits: 0 })}
+                                3M avg <span className="privacy-amount">${cat.threeMonthAvg?.toLocaleString(undefined, { maximumFractionDigits: 0 })}</span>
                               </span>
                               {cat.budgeted === 0 && (
                                 <button
@@ -228,7 +231,7 @@ export const ExpenseEnvelopesSection: React.FC<ExpenseEnvelopesSectionProps> = (
                                     onBudgetChange(cat.category, 'expense', String(avgVal));
                                     onBlurSave(cat.category, 'expense', avgVal);
                                   }}
-                                  className="px-1.5 py-0.5 rounded bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-500/20 font-semibold cursor-pointer opacity-80 sm:opacity-0 sm:group-hover/row:opacity-100 transition-opacity"
+                                  className="px-2.5 py-1.5 min-h-[32px] rounded bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-500/20 font-semibold cursor-pointer opacity-80 sm:opacity-0 sm:group-hover/row:opacity-100 transition-opacity"
                                   title="Set budget target to 3-month average"
                                 >
                                   Use avg
@@ -278,17 +281,21 @@ export const ExpenseEnvelopesSection: React.FC<ExpenseEnvelopesSectionProps> = (
                       </div>
                       <div className="flex items-center justify-between text-[10px] text-slate-400">
                         <span>
-                          {(cat.safePerDay || 0) > 0 && !isOver
-                            ? `Safe: $${formatCurrency(cat.safePerDay || 0)}/day`
-                            : isOver
-                              ? 'Over target'
-                              : ''}
+                          {(cat.safePerDay || 0) > 0 && !isOver ? (
+                            <>
+                              Safe: <Money amount={cat.safePerDay || 0} />/day
+                            </>
+                          ) : isOver ? (
+                            'Over target'
+                          ) : (
+                            ''
+                          )}
                         </span>
                         {onToggleRollover && (
                           <button
                             type="button"
                             onClick={() => onToggleRollover(cat)}
-                            className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded transition-all cursor-pointer ${
+                            className={`inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[32px] rounded transition-all cursor-pointer ${
                               cat.rolloverEnabled
                                 ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 font-semibold'
                                 : 'opacity-70 sm:opacity-0 sm:group-hover/row:opacity-100 hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-400'
@@ -323,6 +330,11 @@ export const ExpenseEnvelopesSection: React.FC<ExpenseEnvelopesSectionProps> = (
                             placeholder="0.00"
                             onChange={(e) => onBudgetChange(cat.category, 'expense', e.target.value)}
                             onBlur={(e) => onBlurSave(cat.category, 'expense', parseFloat(e.target.value) || 0)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.currentTarget.blur();
+                              }
+                            }}
                             className="w-28 bg-white dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 focus:border-indigo-500 rounded-xl py-1.5 pl-6 pr-2.5 text-right text-xs font-mono font-semibold text-slate-900 dark:text-white focus:outline-none transition-colors shadow-inner"
                           />
                         </div>
@@ -333,9 +345,10 @@ export const ExpenseEnvelopesSection: React.FC<ExpenseEnvelopesSectionProps> = (
                         <span className="text-[9px] uppercase text-slate-400 font-semibold block lg:hidden">
                           Spent
                         </span>
-                        <span className="text-xs font-mono font-semibold text-slate-700 dark:text-slate-300">
-                          ${formatCurrency(cat.actual)}
-                        </span>
+                        <Money
+                          amount={cat.actual}
+                          className="text-xs font-mono font-semibold text-slate-700 dark:text-slate-300"
+                        />
                       </div>
 
                       {/* Remaining */}
@@ -343,7 +356,9 @@ export const ExpenseEnvelopesSection: React.FC<ExpenseEnvelopesSectionProps> = (
                         <span className="text-[9px] uppercase text-slate-400 font-semibold block lg:hidden">
                           Left
                         </span>
-                        <span
+                        <Money
+                          amount={remaining}
+                          showSign
                           className={`text-xs font-mono font-bold ${
                             isOver
                               ? 'text-rose-600 dark:text-rose-400'
@@ -351,9 +366,7 @@ export const ExpenseEnvelopesSection: React.FC<ExpenseEnvelopesSectionProps> = (
                                 ? 'text-emerald-600 dark:text-emerald-400'
                                 : 'text-slate-400'
                           }`}
-                        >
-                          {isOver ? '-' : '+'}${formatCurrency(Math.abs(remaining))}
-                        </span>
+                        />
                       </div>
 
                       {/* Status Badge */}

@@ -2,19 +2,6 @@ import { MonthlyBudgetSummary, CategoryBudgetEntry, Category } from '@lunaria/ty
 import { downloadCsv } from '@/lib/exportCsv';
 import { ExpenseFilter, ExpenseFilterCounts } from './types';
 
-export { API_BASE } from '@/lib/api';
-
-export function getBudgetAuthHeaders(): Record<string, string> {
-  const token =
-    typeof window !== 'undefined'
-      ? localStorage.getItem('lunaria_token')
-      : null;
-  return {
-    'Content-Type': 'application/json',
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
-  };
-}
-
 export function formatCurrency(value: number): string {
   return value.toLocaleString(undefined, {
     minimumFractionDigits: 2,
