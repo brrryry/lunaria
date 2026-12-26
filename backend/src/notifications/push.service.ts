@@ -1,9 +1,117 @@
-import { Injectable, Inject, Logger } from '@nestjs/common';
+import { Injectable, Inject, Logger, BadRequestException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import webpush from 'web-push';
 import { eq, and } from 'drizzle-orm';
 import { DATABASE_TOKEN } from '../database/database.module.js';
 import { LunariaDb, pushSubscriptions } from '@lunaria/db';
+
+const ALLOWED_PUSH_EXACT_HOSTS = new Set([
+  'fcm.googleapis.com',
+  'android.googleapis.com',
+  'updates.push.services.mozilla.com',
+]);
+
+const ALLOWED_PUSH_SUFFIXES = [
+  '.push.services.mozilla.com',
+  '.push.apple.com',
+  '.notify.windows.com',
+];
+
+const SUBDOMAIN_LABEL_RE =
+  /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*$/;
+const BASE64URL_RE = /^[A-Za-z0-9_-]+={0,2}$/;
+
+export function isAllowedPushEndpoint(rawUrl: string): boolean {
+  if (typeof rawUrl !== 'string' || rawUrl.length === 0 || rawUrl !== rawUrl.trim()) {
+    return false;
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    return false;
+  }
+
+  if (parsed.protocol !== 'https:') {
+    return false;
+  }
+
+  if (parsed.username !== '' || parsed.password !== '') {
+    return false;
+  }
+
+  if (parsed.port !== '' && parsed.port !== '443') {
+    return false;
+  }
+
+  const hostname = parsed.hostname.toLowerCase();
+  if (ALLOWED_PUSH_EXACT_HOSTS.has(hostname)) {
+    return true;
+  }
+
+  for (const suffix of ALLOWED_PUSH_SUFFIXES) {
+    if (hostname.endsWith(suffix)) {
+      const prefix = hostname.slice(0, -suffix.length);
+      return SUBDOMAIN_LABEL_RE.test(prefix);
+    }
+  }
+
+  return false;
+}
+
+export function validatePushSubscription(dto: PushSubscriptionDto): {
+  token: string;
+  endpoint: string | null;
+  p256dh: string | null;
+  auth: string | null;
+} {
+  if (!dto || (!dto.token && !dto.endpoint)) {
+    throw new BadRequestException('Push token or endpoint is required');
+  }
+
+  const token = dto.token || dto.endpoint!;
+  const endpoint = dto.endpoint || (dto.platform === 'web' ? token : null);
+
+  if (dto.platform === 'web' && !endpoint) {
+    throw new BadRequestException('Web push endpoint is required');
+  }
+
+  if (endpoint && !isAllowedPushEndpoint(endpoint)) {
+    throw new BadRequestException('Invalid or disallowed push endpoint URL');
+  }
+
+  const p256dh = dto.keys?.p256dh;
+  if (p256dh !== undefined && p256dh !== null) {
+    if (
+      typeof p256dh !== 'string' ||
+      p256dh.length === 0 ||
+      p256dh.length > 256 ||
+      !BASE64URL_RE.test(p256dh)
+    ) {
+      throw new BadRequestException('Invalid push subscription p256dh key');
+    }
+  }
+
+  const auth = dto.keys?.auth;
+  if (auth !== undefined && auth !== null) {
+    if (
+      typeof auth !== 'string' ||
+      auth.length === 0 ||
+      auth.length > 128 ||
+      !BASE64URL_RE.test(auth)
+    ) {
+      throw new BadRequestException('Invalid push subscription auth key');
+    }
+  }
+
+  return {
+    token,
+    endpoint,
+    p256dh: p256dh ?? null,
+    auth: auth ?? null,
+  };
+}
 
 export interface PushSubscriptionDto {
   platform: 'web';
@@ -58,14 +166,7 @@ export class PushService {
   }
 
   async registerSubscription(userId: string, dto: PushSubscriptionDto) {
-    if (!dto.token && !dto.endpoint) {
-      throw new Error('Push token or endpoint is required');
-    }
-
-    const token = dto.token || dto.endpoint!;
-    const endpoint = dto.endpoint || (dto.platform === 'web' ? token : null);
-    const p256dh = dto.keys?.p256dh || null;
-    const auth = dto.keys?.auth || null;
+    const { token, endpoint, p256dh, auth } = validatePushSubscription(dto);
 
     const [existing] = await this.db
       .select()
@@ -159,6 +260,13 @@ export class PushService {
 
       await Promise.all(
         webSubs.map(async (sub) => {
+          if (!isAllowedPushEndpoint(sub.endpoint!)) {
+            failed++;
+            this.logger.warn(
+              `Skipping push subscription ${sub.id}: disallowed endpoint`,
+            );
+            return;
+          }
           try {
             await webpush.sendNotification(
               {

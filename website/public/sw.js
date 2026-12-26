@@ -29,10 +29,27 @@ self.addEventListener('push', function (event) {
   }
 });
 
+function resolveSafeNotificationUrl(rawUrl, origin) {
+  try {
+    const candidate = typeof rawUrl === 'string' && rawUrl ? rawUrl : '/';
+    const resolved = new URL(candidate, origin);
+    if (
+      (resolved.protocol === 'http:' || resolved.protocol === 'https:') &&
+      resolved.origin === origin
+    ) {
+      return resolved.href;
+    }
+  } catch (_) {}
+  return origin + '/';
+}
+
 self.addEventListener('notificationclick', function (event) {
   event.notification.close();
 
-  const targetUrl = event.notification.data?.url || '/';
+  const targetUrl = resolveSafeNotificationUrl(
+    event.notification.data?.url,
+    self.location.origin,
+  );
 
   event.waitUntil(
     clients
