@@ -107,17 +107,11 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
 
   return (
     <div className="space-y-6 animate-in fade-in duration-200 w-full max-w-full overflow-x-hidden min-w-0">
-      {/* View Header with Timeframe Selectors */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white tracking-tight flex items-center gap-2.5">
-            <ArrowLeftRight className="w-6 h-6 text-sky-500 dark:text-sky-400" />
-            <span>Cash Flow Analytics</span>
-          </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            Track real income vs. living expenses, eliminate transfer distortions, and inspect category merchants.
-          </p>
-        </div>
+      {/* Compact Controls Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <p className="text-xs text-slate-500 dark:text-slate-400">
+          Real income vs. living expenses, excluding internal transfers.
+        </p>
 
         {/* Controls: Timeframe Filter + Transfer Filter */}
         <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 self-start sm:self-auto min-w-0 max-w-full">

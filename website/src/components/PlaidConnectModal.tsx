@@ -451,7 +451,7 @@ export const PlaidConnectModal: React.FC<PlaidConnectModalProps> = ({
             </div>
           ) : exchangeSuccess ? (
             <div className="py-6 text-center space-y-3">
-              <div className="w-14 h-14 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mx-auto animate-bounce">
+              <div className="w-14 h-14 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mx-auto">
                 <CheckCircle2 className="w-7 h-7" />
               </div>
               <h4 className="text-base font-bold text-slate-900 dark:text-white">

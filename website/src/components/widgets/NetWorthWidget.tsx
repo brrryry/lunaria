@@ -273,7 +273,7 @@ const formatAxisMetric = (val: number): string => {
             const whole = Math.floor(totalCents / 100).toLocaleString();
             const cents = (totalCents % 100).toString().padStart(2, '0');
             return (
-              <div className="text-2xl sm:text-3xl md:text-4xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+              <div className="privacy-amount text-2xl sm:text-3xl md:text-4xl font-extrabold tracking-tight text-slate-900 dark:text-white">
                 {netWorth < 0 ? '-' : ''}${whole}
                 <span className="text-slate-400 dark:text-slate-500 text-lg sm:text-xl font-medium">
                   .{cents}

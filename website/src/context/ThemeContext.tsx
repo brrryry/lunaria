@@ -8,9 +8,7 @@ export type ResolvedTheme = 'light' | 'dark';
 export type GradientTheme =
   | 'lunaria'
   | 'aurora'
-  | 'sunset'
   | 'sapphire'
-  | 'neon'
   | 'monochrome';
 
 export interface GradientPreset {
@@ -26,50 +24,34 @@ export const GRADIENT_THEMES: GradientPreset[] = [
   {
     id: 'lunaria',
     name: 'Lunaria Orchid',
-    tagline: 'Signature royal orchid, lilac & violet glow',
+    tagline: 'Signature orchid & violet accent',
     colors: ['#cb6de6', '#a855f7', '#6366f1'],
     previewGradient: 'linear-gradient(135deg, #cb6de6 0%, #a855f7 50%, #6366f1 100%)',
-    glowColor: 'rgba(203, 109, 230, 0.35)',
+    glowColor: 'rgba(203, 109, 230, 0.25)',
   },
   {
     id: 'aurora',
-    name: 'Emerald Aurora',
-    tagline: 'Vibrant emerald, mint, & oceanic teal',
+    name: 'Emerald',
+    tagline: 'Crisp emerald & teal accent',
     colors: ['#10b981', '#14b8a6', '#06b6d4'],
     previewGradient: 'linear-gradient(135deg, #10b981 0%, #14b8a6 50%, #06b6d4 100%)',
-    glowColor: 'rgba(16, 185, 129, 0.35)',
-  },
-  {
-    id: 'sunset',
-    name: 'Solar Flare',
-    tagline: 'Warm amber, sunset orange, & coral rose',
-    colors: ['#f59e0b', '#f97316', '#f43f5e'],
-    previewGradient: 'linear-gradient(135deg, #f59e0b 0%, #f97316 50%, #f43f5e 100%)',
-    glowColor: 'rgba(249, 115, 22, 0.35)',
+    glowColor: 'rgba(16, 185, 129, 0.25)',
   },
   {
     id: 'sapphire',
-    name: 'Oceanic Sapphire',
-    tagline: 'Electric sky blue, royal sapphire, & indigo',
+    name: 'Sapphire',
+    tagline: 'Focused sky blue & indigo accent',
     colors: ['#0ea5e9', '#3b82f6', '#6366f1'],
     previewGradient: 'linear-gradient(135deg, #0ea5e9 0%, #3b82f6 50%, #6366f1 100%)',
-    glowColor: 'rgba(59, 130, 246, 0.35)',
-  },
-  {
-    id: 'neon',
-    name: 'Neon Cyberpunk',
-    tagline: 'High-voltage fuchsia, hot pink, & ultraviolet',
-    colors: ['#ec4899', '#d946ef', '#8b5cf6'],
-    previewGradient: 'linear-gradient(135deg, #ec4899 0%, #d946ef 50%, #8b5cf6 100%)',
-    glowColor: 'rgba(236, 72, 153, 0.35)',
+    glowColor: 'rgba(59, 130, 246, 0.25)',
   },
   {
     id: 'monochrome',
-    name: 'Minimalist Platinum',
-    tagline: 'Refined titanium, slate silver, & cool chrome',
+    name: 'Minimalist Slate',
+    tagline: 'Refined monochrome graphite & slate',
     colors: ['#94a3b8', '#64748b', '#475569'],
     previewGradient: 'linear-gradient(135deg, #94a3b8 0%, #64748b 50%, #475569 100%)',
-    glowColor: 'rgba(148, 163, 184, 0.3)',
+    glowColor: 'rgba(148, 163, 184, 0.2)',
   },
 ];
 

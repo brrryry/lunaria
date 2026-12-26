@@ -57,19 +57,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {/* Brand */}
       <div className="flex items-center justify-between px-3 py-4 mb-4">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-purple-500/10 border border-purple-500/20 flex items-center justify-center shadow-lg shadow-purple-500/10 relative group">
-            <div className="absolute inset-0 rounded-xl bg-gradient-to-tr from-purple-600/20 via-fuchsia-500/10 to-transparent blur-sm pointer-events-none" />
+          <div className="w-9 h-9 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex items-center justify-center">
             <img
               src="/logo.png"
               alt="Lunaria"
-              className="w-7 h-7 object-contain relative z-10 transition-transform duration-300 group-hover:scale-105"
+              className="w-6 h-6 object-contain"
             />
           </div>
-          <div>
-            <span className="text-lg font-bold tracking-tight bg-gradient-to-r from-slate-900 via-slate-700 to-purple-700 dark:from-white dark:via-slate-200 dark:to-purple-200 bg-clip-text text-transparent">
-              Lunaria
-            </span>
-          </div>
+          <span className="text-lg font-bold tracking-tight text-slate-900 dark:text-white">
+            Lunaria
+          </span>
         </div>
 
         {onClose && (
@@ -111,12 +108,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
         })}
       </nav>
 
-      {/* Security & Settings Footer */}
-      <div className="pt-4 border-t border-slate-200 dark:border-slate-800/60 space-y-2">
-        <div className="flex items-center gap-2 px-3 py-2 text-xs text-slate-600 dark:text-slate-400 bg-slate-100 dark:bg-slate-900/60 rounded-lg border border-slate-200 dark:border-slate-800">
-          <ShieldCheck className="w-4 h-4 text-emerald-500 dark:text-emerald-400 flex-shrink-0" />
-          <span className="truncate">KMS Encrypted & Audited</span>
-        </div>
+      {/* Settings Footer */}
+      <div className="pt-4 border-t border-slate-200 dark:border-slate-800/60">
         <button
           type="button"
           onClick={() => handleItemClick('settings')}

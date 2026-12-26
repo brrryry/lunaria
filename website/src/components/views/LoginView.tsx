@@ -23,33 +23,28 @@ export const LoginView: React.FC<LoginViewProps> = () => {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-[#07090e] flex flex-col items-center justify-center p-4 relative overflow-hidden transition-colors duration-200">
-      {/* Background ambient lighting */}
-      <div className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[600px] bg-purple-500/10 rounded-full blur-[140px] pointer-events-none" />
-      <div className="absolute bottom-1/4 right-1/3 w-[400px] h-[400px] bg-fuchsia-500/10 rounded-full blur-[120px] pointer-events-none" />
-
+    <div className="min-h-screen bg-slate-50 dark:bg-[#07090e] flex flex-col items-center justify-center p-4 transition-colors duration-200">
       {/* Main Container */}
-      <div className="relative z-10 w-full max-w-md">
+      <div className="w-full max-w-md">
         {/* Brand Header */}
-        <div className="text-center mb-8">
-          <div className="inline-flex items-center justify-center w-20 h-20 rounded-2xl bg-purple-500/10 border border-purple-500/20 shadow-2xl shadow-purple-500/20 mb-4 p-3 relative group">
-            <div className="absolute inset-0 rounded-2xl bg-gradient-to-tr from-purple-600/20 via-fuchsia-500/15 to-transparent blur-md pointer-events-none" />
+        <div className="text-center mb-7">
+          <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm mb-3 p-2.5">
             <img
               src="/logo.png"
               alt="Lunaria"
-              className="w-full h-full object-contain relative z-10 drop-shadow-[0_4px_12px_rgba(203,109,230,0.35)] transition-transform duration-300 group-hover:scale-105"
+              className="w-full h-full object-contain"
             />
           </div>
-          <h1 className="text-3xl font-bold tracking-tight bg-gradient-to-r from-slate-900 via-slate-800 to-purple-800 dark:from-white dark:via-slate-100 dark:to-purple-200 bg-clip-text text-transparent mb-2">
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white mb-1.5">
             Lunaria
           </h1>
-          <p className="text-sm text-slate-500 dark:text-slate-400 max-w-xs mx-auto">
-            Unified wealth tracking, cash flow, and portfolio metrics.
+          <p className="text-xs text-slate-500 dark:text-slate-400 max-w-xs mx-auto">
+            Personal finance, budgeting, and portfolio tracking.
           </p>
         </div>
 
         {/* Login Card */}
-        <div className="bg-white/90 dark:bg-[#0e121b]/90 border border-slate-200 dark:border-slate-800/80 rounded-2xl p-6 md:p-8 backdrop-blur-xl shadow-xl shadow-slate-200/50 dark:shadow-2xl dark:shadow-black/60 relative">
+        <div className="bg-white dark:bg-[#0e121b] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 md:p-7 shadow-sm">
           <div className="space-y-4">
             {error && (
               <div className="p-3.5 bg-rose-500/10 border border-rose-500/20 rounded-xl text-xs text-rose-600 dark:text-rose-400 text-center">

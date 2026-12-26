@@ -372,17 +372,11 @@ export const RecurringView: React.FC<RecurringViewProps> = () => {
         </div>
       )}
 
-      {/* Header with Title & Refresh */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white tracking-tight flex items-center gap-2.5">
-            <Repeat className="w-6 h-6 text-indigo-500 dark:text-indigo-400" />
-            <span>Recurring Transactions</span>
-          </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            Detect and manage active subscriptions, recurring bills, and regular income streams.
-          </p>
-        </div>
+      {/* Compact Toolbar Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <p className="text-xs text-slate-500 dark:text-slate-400">
+          Subscriptions, recurring bills, and regular income streams.
+        </p>
 
         <div className="flex items-center gap-2">
           <button
@@ -732,7 +726,7 @@ export const RecurringView: React.FC<RecurringViewProps> = () => {
             >
               <TrendingDown className="w-3.5 h-3.5" />
               <span>Subscriptions & Bills</span>
-              <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-slate-200 dark:bg-slate-800 ml-1">
+              <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-slate-200 dark:bg-slate-800 ml-1">
                 {data?.outflows?.length || 0}
               </span>
             </button>
@@ -748,7 +742,7 @@ export const RecurringView: React.FC<RecurringViewProps> = () => {
             >
               <TrendingUp className="w-3.5 h-3.5" />
               <span>Recurring Income</span>
-              <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-slate-200 dark:bg-slate-800 ml-1">
+              <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-slate-200 dark:bg-slate-800 ml-1">
                 {data?.inflows?.length || 0}
               </span>
             </button>
@@ -765,7 +759,7 @@ export const RecurringView: React.FC<RecurringViewProps> = () => {
               <EyeOff className="w-3.5 h-3.5" />
               <span>Removed</span>
               {data?.dismissed && data.dismissed.length > 0 && (
-                <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-indigo-500/30 ml-1">
+                <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-indigo-500/30 ml-1">
                   {data.dismissed.length}
                 </span>
               )}
@@ -775,7 +769,7 @@ export const RecurringView: React.FC<RecurringViewProps> = () => {
           {/* Search & Frequency Filter */}
           <div className="flex flex-wrap items-center gap-2">
             {/* Search Input */}
-            <div className="relative flex-1 sm:flex-initial min-w-[180px] sm:min-w-[240px] lg:min-w-[280px]">
+            <div className="relative flex-1 sm:flex-initial min-w-0 w-full sm:w-64">
               <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
               <input
                 type="text"
@@ -862,39 +856,29 @@ export const RecurringView: React.FC<RecurringViewProps> = () => {
                         </span>
 
                         {/* Frequency Badge */}
-                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-300 border border-indigo-200/80 dark:border-indigo-800/80 shrink-0">
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 shrink-0">
                           {FREQUENCY_LABELS[stream.frequency] || stream.frequency}
                         </span>
 
-                        {/* Status / Possibly Canceled Badge */}
+                        {/* Priority Status Pill (max 1 secondary badge: Possibly Canceled > Price Hike > Early > Inactive) */}
                         {stream.isPossiblyCanceled ? (
                           <span className="text-[10px] font-semibold px-2 py-0.5 rounded-md border shrink-0 bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border-amber-200/80 dark:border-amber-800/80">
                             Possibly Canceled
                           </span>
-                        ) : (
-                          <span
-                            className={`text-[10px] font-semibold px-2 py-0.5 rounded-md border shrink-0 ${
-                              stream.isActive
-                                ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 border-emerald-200/80 dark:border-emerald-800/80'
-                                : 'bg-slate-100 dark:bg-slate-800 text-slate-500 border-slate-200 dark:border-slate-700'
-                            }`}
-                          >
-                            {stream.isActive ? 'Active' : 'Inactive'}
-                          </span>
-                        )}
-
-                        {stream.status === 'EARLY_DETECTION' && !stream.isUserConfirmed && (
-                          <span className="text-[10px] font-semibold px-2 py-0.5 rounded-md border shrink-0 bg-sky-50 dark:bg-sky-950/60 text-sky-600 dark:text-sky-300 border-sky-200/80 dark:border-sky-800/80">
-                            Early Detection
-                          </span>
-                        )}
-
-                        {stream.priceChangePercent != null && stream.priceChangePercent >= 5 && (
+                        ) : stream.priceChangePercent != null && stream.priceChangePercent >= 5 ? (
                           <span className="text-[10px] font-bold px-2 py-0.5 rounded-md border shrink-0 bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-300 border-rose-200/80 dark:border-rose-800/80 inline-flex items-center gap-0.5">
                             <ArrowUpRight className="w-3 h-3" />
                             +{stream.priceChangePercent}% price
                           </span>
-                        )}
+                        ) : stream.status === 'EARLY_DETECTION' && !stream.isUserConfirmed ? (
+                          <span className="text-[10px] font-semibold px-2 py-0.5 rounded-md border shrink-0 bg-sky-50 dark:bg-sky-950/60 text-sky-600 dark:text-sky-300 border-sky-200/80 dark:border-sky-800/80">
+                            Early
+                          </span>
+                        ) : !stream.isActive ? (
+                          <span className="text-[10px] font-semibold px-2 py-0.5 rounded-md border shrink-0 bg-slate-100 dark:bg-slate-800 text-slate-500 border-slate-200 dark:border-slate-700">
+                            Inactive
+                          </span>
+                        ) : null}
                       </div>
 
                       {/* Subtitle: Account, Category, Last & Next Due */}
@@ -934,7 +918,7 @@ export const RecurringView: React.FC<RecurringViewProps> = () => {
                   </div>
 
                   {/* Right: Amount & Actions */}
-                  <div className="flex items-center justify-between sm:justify-end gap-2.5 shrink-0 pl-13 sm:pl-0">
+                  <div className="flex items-center justify-between sm:justify-end gap-2.5 shrink-0 pl-14 sm:pl-0">
                     <div className="text-right mr-1">
                       <div className="text-base font-extrabold text-slate-900 dark:text-white">
                         ${stream.lastAmount.toLocaleString(undefined, {

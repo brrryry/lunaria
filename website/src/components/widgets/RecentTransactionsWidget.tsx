@@ -123,7 +123,7 @@ export const RecentTransactionsWidget: React.FC<RecentTransactionsWidgetProps> =
                   </div>
                   <div className="text-[10px] text-slate-500 flex items-center justify-end gap-1">
                     {isTransfer && (
-                      <span className="text-[9px] text-indigo-600 dark:text-indigo-400 bg-indigo-500/10 px-1 py-0.2 rounded font-medium">
+                      <span className="text-[9px] text-indigo-600 dark:text-indigo-400 bg-indigo-500/10 px-1.5 py-0.5 rounded font-medium">
                         Transfer
                       </span>
                     )}

@@ -95,20 +95,14 @@ export const BudgetHero: React.FC<BudgetHeroProps> = ({
 
   return (
     <>
-      {/* Top Header & Month Navigation */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white tracking-tight flex items-center gap-2.5">
-            <Target className="w-6 h-6 text-indigo-500 dark:text-indigo-400" />
-            <span>Monthly Budget</span>
-          </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            Zero-based envelope planning unified with your active categories
-          </p>
-        </div>
+      {/* Compact Month Navigation Bar */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <p className="text-xs text-slate-500 dark:text-slate-400">
+          Zero-based envelope planning synced with your categories and recurring bills
+        </p>
 
         {/* Month Selector Controls */}
-        <div className="flex items-center gap-1 sm:gap-1.5 bg-white/90 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 p-1 sm:p-1.5 rounded-2xl shadow-sm self-start sm:self-auto">
+        <div className="flex items-center gap-1 sm:gap-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-1 rounded-xl shadow-sm self-start sm:self-auto">
           <button
             type="button"
             onClick={onPrevMonth}
@@ -148,12 +142,12 @@ export const BudgetHero: React.FC<BudgetHeroProps> = ({
 
       {/* Hero: Zero-Based Allocation Overview */}
       <div
-        className={`glass-panel rounded-2xl p-5 sm:p-6 border transition-all relative overflow-hidden shadow-sm ${
+        className={`glass-panel rounded-2xl p-5 sm:p-6 border-l-4 transition-all relative overflow-hidden ${
           isOverAllocated
-            ? 'border-rose-500/30 bg-gradient-to-br from-rose-500/10 via-white/80 dark:via-slate-900/70 to-white/90 dark:to-slate-950/80'
+            ? 'border-l-rose-500'
             : isZeroBalanced
-              ? 'border-indigo-500/30 bg-gradient-to-br from-indigo-500/10 via-white/80 dark:via-slate-900/70 to-white/90 dark:to-slate-950/80'
-              : 'border-emerald-500/30 bg-gradient-to-br from-emerald-500/10 via-white/80 dark:via-slate-900/70 to-white/90 dark:to-slate-950/80'
+              ? 'border-l-indigo-500'
+              : 'border-l-emerald-500'
         }`}
       >
         <div className="flex flex-col xl:flex-row items-start xl:items-center justify-between gap-6">
@@ -176,7 +170,7 @@ export const BudgetHero: React.FC<BudgetHeroProps> = ({
 
             <div className="flex items-baseline gap-3">
               <div
-                className={`text-3xl sm:text-4xl font-extrabold tracking-tight font-mono ${
+                className={`privacy-amount text-3xl sm:text-4xl font-extrabold tracking-tight font-mono ${
                   isOverAllocated
                     ? 'text-rose-600 dark:text-rose-400'
                     : isZeroBalanced

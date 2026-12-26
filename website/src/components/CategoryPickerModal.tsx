@@ -174,7 +174,7 @@ export const CategoryPickerModal: React.FC<CategoryPickerModalProps> = ({
                         />
                         <span>{c.name}</span>
                         {!c.isSystem && (
-                          <span className="text-[10px] bg-purple-500/10 text-purple-600 dark:text-purple-400 px-1.5 py-0.2 rounded border border-purple-500/20 font-medium">
+                          <span className="text-[10px] bg-purple-500/10 text-purple-600 dark:text-purple-400 px-1.5 py-0.5 rounded border border-purple-500/20 font-medium">
                             Custom
                           </span>
                         )}

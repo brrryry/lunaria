@@ -152,7 +152,7 @@ export const ExpenseEnvelopesSection: React.FC<ExpenseEnvelopesSectionProps> = (
                 return (
                   <div
                     key={cat.category}
-                    className="px-5 py-3.5 hover:bg-slate-50/80 dark:hover:bg-slate-900/40 transition-colors flex flex-col lg:flex-row lg:items-center justify-between gap-3"
+                    className="group/row px-5 py-3.5 hover:bg-slate-50/80 dark:hover:bg-slate-900/40 transition-colors flex flex-col lg:flex-row lg:items-center justify-between gap-3"
                   >
                     {/* Category Title + Group + 3M Avg */}
                     <div className="flex items-center gap-3 min-w-0 lg:w-1/4">
@@ -228,7 +228,7 @@ export const ExpenseEnvelopesSection: React.FC<ExpenseEnvelopesSectionProps> = (
                                     onBudgetChange(cat.category, 'expense', String(avgVal));
                                     onBlurSave(cat.category, 'expense', avgVal);
                                   }}
-                                  className="px-1.5 py-0.5 rounded bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-500/20 font-semibold cursor-pointer"
+                                  className="px-1.5 py-0.5 rounded bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-500/20 font-semibold cursor-pointer opacity-80 sm:opacity-0 sm:group-hover/row:opacity-100 transition-opacity"
                                   title="Set budget target to 3-month average"
                                 >
                                   Use avg
@@ -288,10 +288,10 @@ export const ExpenseEnvelopesSection: React.FC<ExpenseEnvelopesSectionProps> = (
                           <button
                             type="button"
                             onClick={() => onToggleRollover(cat)}
-                            className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded transition-colors cursor-pointer ${
+                            className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded transition-all cursor-pointer ${
                               cat.rolloverEnabled
                                 ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 font-semibold'
-                                : 'hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-400'
+                                : 'opacity-70 sm:opacity-0 sm:group-hover/row:opacity-100 hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-400'
                             }`}
                             title={
                               cat.rolloverEnabled

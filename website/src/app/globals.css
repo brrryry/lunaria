@@ -5,12 +5,12 @@
 :root {
   --background: #f8fafc;
   --foreground: #0f172a;
-  --card-bg: rgba(255, 255, 255, 0.82);
-  --card-border: rgba(226, 232, 240, 0.9);
-  --card-hover-bg: rgba(255, 255, 255, 0.96);
+  --card-bg: #ffffff;
+  --card-border: #e2e8f0;
+  --card-hover-bg: #ffffff;
   --card-hover-border: rgba(168, 85, 247, 0.35);
-  --card-shadow: 0 4px 20px -2px rgba(0, 0, 0, 0.05), 0 2px 6px -1px rgba(0, 0, 0, 0.02);
-  --card-hover-shadow: 0 10px 25px -3px rgba(0, 0, 0, 0.08), 0 4px 10px -2px rgba(0, 0, 0, 0.03);
+  --card-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --card-hover-shadow: 0 4px 12px -2px rgba(15, 23, 42, 0.08);
   --scrollbar-track: #f1f5f9;
   --scrollbar-thumb: #cbd5e1;
   --scrollbar-thumb-hover: #94a3b8;
@@ -54,12 +54,12 @@
 .dark {
   --background: #08090d;
   --foreground: #f1f5f9;
-  --card-bg: rgba(17, 20, 29, 0.75);
-  --card-border: rgba(255, 255, 255, 0.07);
-  --card-hover-bg: rgba(22, 26, 38, 0.85);
+  --card-bg: #11141d;
+  --card-border: rgba(255, 255, 255, 0.08);
+  --card-hover-bg: #151926;
   --card-hover-border: rgba(203, 109, 230, 0.25);
-  --card-shadow: 0 4px 20px -2px rgba(0, 0, 0, 0.35);
-  --card-hover-shadow: 0 10px 25px -3px rgba(0, 0, 0, 0.45);
+  --card-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+  --card-hover-shadow: 0 6px 16px -3px rgba(0, 0, 0, 0.35);
   --scrollbar-track: #0d1017;
   --scrollbar-thumb: #252d3d;
   --scrollbar-thumb-hover: #333f57;
@@ -176,45 +176,7 @@ html[data-gradient="aurora"], [data-gradient="aurora"] {
   --logo-filter: hue-rotate(235deg) saturate(1.2);
 }
 
-/* 3. Theme: Solar Flare */
-html[data-gradient="sunset"], [data-gradient="sunset"] {
-  --color-primary-50: 255 247 237;
-  --color-primary-100: 255 237 213;
-  --color-primary-200: 254 215 170;
-  --color-primary-300: 253 186 116;
-  --color-primary-400: 251 146 60;
-  --color-primary-500: 249 115 22;
-  --color-primary-600: 234 88 12;
-  --color-primary-700: 194 65 12;
-  --color-primary-800: 154 52 18;
-  --color-primary-900: 124 45 18;
-  --color-primary-950: 67 20 7;
-
-  --color-accent-50: 255 251 235;
-  --color-accent-100: 254 243 199;
-  --color-accent-200: 253 230 138;
-  --color-accent-300: 252 211 77;
-  --color-accent-400: 251 191 36;
-  --color-accent-500: 245 158 11;
-  --color-accent-600: 217 119 6;
-  --color-accent-700: 180 83 9;
-  --color-accent-800: 146 64 14;
-  --color-accent-900: 120 53 15;
-  --color-accent-950: 69 26 3;
-
-  --gradient-from: #f59e0b;
-  --gradient-via: #f97316;
-  --gradient-to: #f43f5e;
-  --gradient-accent: #f97316;
-  --gradient-glow: rgba(249, 115, 22, 0.3);
-  --card-hover-border: rgba(249, 115, 22, 0.35);
-  --brand-active-bg: rgba(249, 115, 22, 0.14);
-  --brand-active-border: rgba(249, 115, 22, 0.32);
-  --brand-active-text: #f97316;
-  --logo-filter: hue-rotate(105deg) saturate(1.25);
-}
-
-/* 4. Theme: Oceanic Sapphire */
+/* 3. Theme: Sapphire */
 html[data-gradient="sapphire"], [data-gradient="sapphire"] {
   --color-primary-50: 239 246 255;
   --color-primary-100: 219 234 254;
@@ -252,45 +214,7 @@ html[data-gradient="sapphire"], [data-gradient="sapphire"] {
   --logo-filter: hue-rotate(290deg) saturate(1.2);
 }
 
-/* 5. Theme: Neon Cyberpunk */
-html[data-gradient="neon"], [data-gradient="neon"] {
-  --color-primary-50: 253 242 248;
-  --color-primary-100: 252 231 243;
-  --color-primary-200: 249 168 212;
-  --color-primary-300: 244 114 182;
-  --color-primary-400: 236 72 153;
-  --color-primary-500: 217 70 239;
-  --color-primary-600: 192 38 211;
-  --color-primary-700: 162 28 175;
-  --color-primary-800: 134 25 143;
-  --color-primary-900: 112 26 117;
-  --color-primary-950: 74 4 78;
-
-  --color-accent-50: 250 245 255;
-  --color-accent-100: 243 232 255;
-  --color-accent-200: 233 213 255;
-  --color-accent-300: 216 180 254;
-  --color-accent-400: 168 85 247;
-  --color-accent-500: 139 92 246;
-  --color-accent-600: 124 58 237;
-  --color-accent-700: 109 40 217;
-  --color-accent-800: 91 33 182;
-  --color-accent-900: 76 29 149;
-  --color-accent-950: 46 16 101;
-
-  --gradient-from: #ec4899;
-  --gradient-via: #d946ef;
-  --gradient-to: #8b5cf6;
-  --gradient-accent: #ec4899;
-  --gradient-glow: rgba(236, 72, 153, 0.3);
-  --card-hover-border: rgba(236, 72, 153, 0.35);
-  --brand-active-bg: rgba(236, 72, 153, 0.14);
-  --brand-active-border: rgba(236, 72, 153, 0.32);
-  --brand-active-text: #ec4899;
-  --logo-filter: hue-rotate(45deg) saturate(1.3) contrast(1.05);
-}
-
-/* 6. Theme: Minimalist Platinum */
+/* 4. Theme: Minimalist Slate */
 html[data-gradient="monochrome"], [data-gradient="monochrome"] {
   --color-primary-50: 248 250 252;
   --color-primary-100: 241 245 249;
@@ -367,10 +291,23 @@ body {
 
 .glass-panel {
   background: var(--card-bg);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
   border: 1px solid var(--card-border);
   box-shadow: var(--card-shadow);
+}
+
+.privacy-blur,
+html[data-privacy="true"] .privacy-amount {
+  filter: blur(6px);
+  user-select: none;
+  transition: filter 0.15s ease;
+}
+
+html[data-density="compact"] main {
+  font-size: 0.9375rem;
+}
+
+html[data-density="compact"] .glass-panel {
+  padding: 0.875rem;
 }
 
 .glass-panel-hover {

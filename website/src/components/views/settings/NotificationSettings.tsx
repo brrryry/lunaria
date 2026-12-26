@@ -140,27 +140,27 @@ export const NotificationSettings: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* Email Communications & Legal Consent Card */}
-      <div className="rounded-2xl p-5 border border-purple-500/20 bg-gradient-to-r from-purple-950/20 via-slate-900/40 to-slate-900/60 backdrop-blur-sm space-y-3">
+      <div className="rounded-2xl p-5 border border-purple-500/20 bg-purple-50/70 dark:bg-slate-900/60 space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-purple-500/10 border border-purple-500/20 flex items-center justify-center text-purple-400 shrink-0">
+            <div className="w-9 h-9 rounded-xl bg-purple-500/10 border border-purple-500/20 flex items-center justify-center text-purple-600 dark:text-purple-400 shrink-0">
               <Shield className="w-4 h-4" />
             </div>
             <div>
-              <div className="text-xs font-bold text-white flex items-center gap-2">
+              <div className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-2">
                 <span>Email Communications & Consent</span>
                 {prefs.emailEnabled ? (
-                  <span className="px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-[10px] font-medium flex items-center gap-1">
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-[10px] font-medium flex items-center gap-1">
                     <CheckCircle2 className="w-3 h-3" />
                     Consent Active
                   </span>
                 ) : (
-                  <span className="px-2 py-0.5 rounded-full bg-slate-800 border border-slate-700 text-slate-400 text-[10px] font-medium">
+                  <span className="px-2 py-0.5 rounded-full bg-slate-200 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-400 text-[10px] font-medium">
                     Consent Revoked
                   </span>
                 )}
               </div>
-              <p className="text-[11px] text-slate-400 mt-0.5 max-w-xl leading-relaxed">
+              <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5 max-w-xl leading-relaxed">
                 In compliance with CAN-SPAM and consumer privacy standards, Lunaria only dispatches financial notifications with your explicit opt-in consent. You can withdraw or adjust your consent anytime.
               </p>
             </div>
@@ -171,7 +171,7 @@ export const NotificationSettings: React.FC = () => {
               href="/privacy"
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 text-[11px] text-purple-400 hover:text-purple-300 font-medium transition-colors"
+              className="inline-flex items-center gap-1 text-[11px] text-purple-600 dark:text-purple-400 hover:text-purple-700 dark:hover:text-purple-300 font-medium transition-colors"
             >
               <span>Privacy Policy</span>
               <ExternalLink className="w-3 h-3" />
@@ -183,32 +183,32 @@ export const NotificationSettings: React.FC = () => {
       {/* 1. Delivery Channels Card */}
       <div className="glass-panel rounded-2xl p-6 space-y-4">
         <div>
-          <h3 className="text-sm font-bold text-white flex items-center gap-2">
-            <Mail className="w-4 h-4 text-indigo-400" />
+          <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+            <Mail className="w-4 h-4 text-indigo-500 dark:text-indigo-400" />
             <span>Delivery Channels</span>
           </h3>
-          <p className="text-xs text-slate-400 mt-0.5">
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
             Choose how you want to receive your alerts and financial summaries
           </p>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-1">
           {/* Email Toggle */}
-          <div className="p-4 rounded-xl bg-slate-900/60 border border-slate-800 flex items-center justify-between">
+          <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 flex items-center justify-between">
             <div className="flex items-center gap-3">
-              <div className="w-8 h-8 rounded-lg bg-indigo-500/10 text-indigo-400 flex items-center justify-center">
+              <div className="w-8 h-8 rounded-lg bg-indigo-500/10 text-indigo-500 dark:text-indigo-400 flex items-center justify-center">
                 <Mail className="w-4 h-4" />
               </div>
               <div>
-                <div className="text-xs font-semibold text-white">Email Alerts</div>
-                <div className="text-[11px] text-slate-400">Direct to inbox</div>
+                <div className="text-xs font-semibold text-slate-900 dark:text-white">Email Alerts</div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">Direct to inbox</div>
               </div>
             </div>
             <button
               type="button"
               onClick={() => updatePreference('emailEnabled', !prefs.emailEnabled)}
               className={`w-11 h-6 rounded-full transition-colors relative ${
-                prefs.emailEnabled ? 'bg-indigo-600' : 'bg-slate-700'
+                prefs.emailEnabled ? 'bg-indigo-600' : 'bg-slate-300 dark:bg-slate-700'
               }`}
             >
               <span
@@ -220,21 +220,21 @@ export const NotificationSettings: React.FC = () => {
           </div>
 
           {/* Push Toggle */}
-          <div className="p-4 rounded-xl bg-slate-900/60 border border-slate-800 flex items-center justify-between">
+          <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 flex items-center justify-between">
             <div className="flex items-center gap-3">
-              <div className="w-8 h-8 rounded-lg bg-sky-500/10 text-sky-400 flex items-center justify-center">
+              <div className="w-8 h-8 rounded-lg bg-sky-500/10 text-sky-500 dark:text-sky-400 flex items-center justify-center">
                 <Smartphone className="w-4 h-4" />
               </div>
               <div>
-                <div className="text-xs font-semibold text-white">Browser Push</div>
-                <div className="text-[11px] text-slate-400">Web push alerts</div>
+                <div className="text-xs font-semibold text-slate-900 dark:text-white">Browser Push</div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">Web push alerts</div>
               </div>
             </div>
             <button
               type="button"
               onClick={() => updatePreference('pushEnabled', !prefs.pushEnabled)}
               className={`w-11 h-6 rounded-full transition-colors relative ${
-                prefs.pushEnabled ? 'bg-indigo-600' : 'bg-slate-700'
+                prefs.pushEnabled ? 'bg-indigo-600' : 'bg-slate-300 dark:bg-slate-700'
               }`}
             >
               <span
@@ -246,21 +246,21 @@ export const NotificationSettings: React.FC = () => {
           </div>
 
           {/* In-App Toggle */}
-          <div className="p-4 rounded-xl bg-slate-900/60 border border-slate-800 flex items-center justify-between">
+          <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 flex items-center justify-between">
             <div className="flex items-center gap-3">
-              <div className="w-8 h-8 rounded-lg bg-purple-500/10 text-purple-400 flex items-center justify-center">
+              <div className="w-8 h-8 rounded-lg bg-purple-500/10 text-purple-500 dark:text-purple-400 flex items-center justify-center">
                 <Bell className="w-4 h-4" />
               </div>
               <div>
-                <div className="text-xs font-semibold text-white">In-App Center</div>
-                <div className="text-[11px] text-slate-400">Header bell popover</div>
+                <div className="text-xs font-semibold text-slate-900 dark:text-white">In-App Center</div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">Header bell popover</div>
               </div>
             </div>
             <button
               type="button"
               onClick={() => updatePreference('inAppEnabled', !prefs.inAppEnabled)}
               className={`w-11 h-6 rounded-full transition-colors relative ${
-                prefs.inAppEnabled ? 'bg-indigo-600' : 'bg-slate-700'
+                prefs.inAppEnabled ? 'bg-indigo-600' : 'bg-slate-300 dark:bg-slate-700'
               }`}
             >
               <span
@@ -273,25 +273,25 @@ export const NotificationSettings: React.FC = () => {
         </div>
 
         {/* Browser Push Device Subscription Controller */}
-        <div className="pt-4 border-t border-slate-800/80 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-slate-950/40 p-4 rounded-xl border border-slate-800/50">
+        <div className="pt-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-slate-50 dark:bg-slate-950/40 p-4 rounded-xl border border-slate-200 dark:border-slate-800/50">
           <div className="space-y-1">
             <div className="flex items-center gap-2">
-              <span className="text-xs font-semibold text-white">Browser Push Registration</span>
+              <span className="text-xs font-semibold text-slate-900 dark:text-white">Browser Push Registration</span>
               {isPushSubscribed ? (
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 flex items-center gap-1">
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 flex items-center gap-1">
                   <Check className="w-2.5 h-2.5" /> Active on this Device
                 </span>
               ) : pushPermission === 'denied' ? (
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-500/15 text-rose-400 border border-rose-500/30">
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30">
                   Permission Blocked
                 </span>
               ) : (
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-800 text-slate-400 border border-slate-700">
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border border-slate-300 dark:border-slate-700">
                   Not Subscribed
                 </span>
               )}
             </div>
-            <p className="text-[11px] text-slate-400">
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
               {isPushSubscribed
                 ? 'This browser will receive native OS notifications (RFC 8291 VAPID) even when Lunaria is closed.'
                 : pushPermission === 'denied'
@@ -299,7 +299,7 @@ export const NotificationSettings: React.FC = () => {
                 : 'Subscribe this device via Web Push API to receive instant OS desktop & browser push alerts.'}
             </p>
             {pushErrorMessage && (
-              <p className="text-[11px] text-rose-400 font-medium">{pushErrorMessage}</p>
+              <p className="text-[11px] text-rose-500 dark:text-rose-400 font-medium">{pushErrorMessage}</p>
             )}
           </div>
 
@@ -309,7 +309,7 @@ export const NotificationSettings: React.FC = () => {
                 type="button"
                 disabled={pushLoading}
                 onClick={unsubscribeFromPush}
-                className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-slate-200 text-xs font-semibold transition-colors disabled:opacity-50"
+                className="px-2.5 py-1.5 rounded-lg bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 text-xs font-semibold transition-colors disabled:opacity-50"
               >
                 {pushLoading ? <Loader2 className="w-3 h-3 animate-spin" /> : 'Disable on Device'}
               </button>
@@ -318,7 +318,7 @@ export const NotificationSettings: React.FC = () => {
                 type="button"
                 disabled={pushLoading || pushPermission === 'denied' || !isPushSupported}
                 onClick={subscribeToPush}
-                className="px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold transition-all flex items-center gap-1.5 disabled:opacity-50 shadow-md shadow-indigo-950/50"
+                className="px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold transition-all flex items-center gap-1.5 disabled:opacity-50"
               >
                 {pushLoading ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -335,19 +335,19 @@ export const NotificationSettings: React.FC = () => {
       {/* 2. Account Alerts */}
       <div className="glass-panel rounded-2xl p-6 space-y-4">
         <div>
-          <h3 className="text-sm font-bold text-white flex items-center gap-2">
-            <Shield className="w-4 h-4 text-emerald-400" />
+          <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+            <Shield className="w-4 h-4 text-emerald-500 dark:text-emerald-400" />
             <span>Account Alerts</span>
           </h3>
-          <p className="text-xs text-slate-400 mt-0.5">
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
             Financial institution connection status
           </p>
         </div>
 
-        <div className="p-4 rounded-xl bg-slate-900/60 border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <div className="text-xs font-semibold text-white">Account disconnected</div>
-            <div className="text-[11px] text-slate-400 mt-0.5">
+            <div className="text-xs font-semibold text-slate-900 dark:text-white">Account disconnected</div>
+            <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
               Receive a notification if one of your financial accounts needs to be reconnected.
             </div>
           </div>
@@ -364,22 +364,22 @@ export const NotificationSettings: React.FC = () => {
       {/* 3. Transaction Alerts with Custom Thresholds */}
       <div className="glass-panel rounded-2xl p-6 space-y-4">
         <div>
-          <h3 className="text-sm font-bold text-white flex items-center gap-2">
-            <Wallet className="w-4 h-4 text-sky-400" />
+          <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+            <Wallet className="w-4 h-4 text-sky-500 dark:text-sky-400" />
             <span>Transactions</span>
           </h3>
-          <p className="text-xs text-slate-400 mt-0.5">
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
             Deposit and expense alerts with customizable minimum thresholds and channel controls
           </p>
         </div>
 
         <div className="space-y-3">
           {/* Deposit Alert */}
-          <div className="p-4 rounded-xl bg-slate-900/60 border border-slate-800 space-y-3">
+          <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 space-y-3">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
-                <div className="text-xs font-semibold text-white">Deposit alert</div>
-                <div className="text-[11px] text-slate-400 mt-0.5">
+                <div className="text-xs font-semibold text-slate-900 dark:text-white">Deposit alert</div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                   Receive a notification when a deposit syncs to Lunaria that is above the amount you specify below.
                 </div>
               </div>
@@ -395,8 +395,8 @@ export const NotificationSettings: React.FC = () => {
             </div>
 
             {(prefs.depositAlertEmail || prefs.depositAlertPush) && (
-              <div className="pt-2 border-t border-slate-800/80 flex flex-wrap items-center gap-2 sm:gap-3">
-                <span className="text-[11px] text-slate-400 font-medium">Minimum Amount:</span>
+              <div className="pt-2 border-t border-slate-200 dark:border-slate-800/80 flex flex-wrap items-center gap-2 sm:gap-3">
+                <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">Minimum Amount:</span>
                 <div className="relative flex items-center">
                   <span className="absolute left-2.5 text-xs text-slate-400">$</span>
                   <input
@@ -405,7 +405,7 @@ export const NotificationSettings: React.FC = () => {
                     step="50"
                     value={depositAmountInput}
                     onChange={(e) => setDepositAmountInput(e.target.value)}
-                    className="w-28 pl-6 pr-2.5 py-1 text-xs font-bold rounded-lg bg-slate-950 border border-slate-800 text-white focus:outline-none focus:border-indigo-500"
+                    className="w-28 pl-6 pr-2.5 py-1 text-xs font-bold rounded-lg bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white focus:outline-none focus:border-indigo-500"
                   />
                 </div>
                 <button
@@ -427,11 +427,11 @@ export const NotificationSettings: React.FC = () => {
           </div>
 
           {/* Expense Alert */}
-          <div className="p-4 rounded-xl bg-slate-900/60 border border-slate-800 space-y-3">
+          <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 space-y-3">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
-                <div className="text-xs font-semibold text-white">Expense alert</div>
-                <div className="text-[11px] text-slate-400 mt-0.5">
+                <div className="text-xs font-semibold text-slate-900 dark:text-white">Expense alert</div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                   Receive a notification when an expense syncs to Lunaria that is above the amount you specify below.
                 </div>
               </div>
@@ -447,8 +447,8 @@ export const NotificationSettings: React.FC = () => {
             </div>
 
             {(prefs.expenseAlertEmail || prefs.expenseAlertPush) && (
-              <div className="pt-2 border-t border-slate-800/80 flex flex-wrap items-center gap-2 sm:gap-3">
-                <span className="text-[11px] text-slate-400 font-medium">Minimum Amount:</span>
+              <div className="pt-2 border-t border-slate-200 dark:border-slate-800/80 flex flex-wrap items-center gap-2 sm:gap-3">
+                <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">Minimum Amount:</span>
                 <div className="relative flex items-center">
                   <span className="absolute left-2.5 text-xs text-slate-400">$</span>
                   <input
@@ -457,7 +457,7 @@ export const NotificationSettings: React.FC = () => {
                     step="50"
                     value={expenseAmountInput}
                     onChange={(e) => setExpenseAmountInput(e.target.value)}
-                    className="w-28 pl-6 pr-2.5 py-1 text-xs font-bold rounded-lg bg-slate-950 border border-slate-800 text-white focus:outline-none focus:border-indigo-500"
+                    className="w-28 pl-6 pr-2.5 py-1 text-xs font-bold rounded-lg bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white focus:outline-none focus:border-indigo-500"
                   />
                 </div>
                 <button
@@ -479,10 +479,10 @@ export const NotificationSettings: React.FC = () => {
           </div>
 
           {/* Transactions that need review */}
-          <div className="p-4 rounded-xl bg-slate-900/60 border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
-              <div className="text-xs font-semibold text-white">Transactions that need review</div>
-              <div className="text-[11px] text-slate-400 mt-0.5">
+              <div className="text-xs font-semibold text-slate-900 dark:text-white">Transactions that need review</div>
+              <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                 Receive a notification if you have any new transactions that need review.
               </div>
             </div>
@@ -502,20 +502,20 @@ export const NotificationSettings: React.FC = () => {
       {/* 4. Receipts */}
       <div className="glass-panel rounded-2xl p-6 space-y-4">
         <div>
-          <h3 className="text-sm font-bold text-white flex items-center gap-2">
-            <Receipt className="w-4 h-4 text-amber-400" />
+          <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+            <Receipt className="w-4 h-4 text-amber-500 dark:text-amber-400" />
             <span>Receipts</span>
           </h3>
-          <p className="text-xs text-slate-400 mt-0.5">
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
             Email receipt matching and forwarding notifications
           </p>
         </div>
 
         <div className="space-y-3">
-          <div className="p-4 rounded-xl bg-slate-900/60 border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
-              <div className="text-xs font-semibold text-white">Receipt import error</div>
-              <div className="text-[11px] text-slate-400 mt-0.5">
+              <div className="text-xs font-semibold text-slate-900 dark:text-white">Receipt import error</div>
+              <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                 Receive a notification when there is an error when trying to forward a receipt from your verified email(s).
               </div>
             </div>
@@ -530,10 +530,10 @@ export const NotificationSettings: React.FC = () => {
             </div>
           </div>
 
-          <div className="p-4 rounded-xl bg-slate-900/60 border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
-              <div className="text-xs font-semibold text-white">Receipt imported</div>
-              <div className="text-[11px] text-slate-400 mt-0.5">
+              <div className="text-xs font-semibold text-slate-900 dark:text-white">Receipt imported</div>
+              <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                 Receive a notification when a receipt forwarded from your verified email(s) is successfully imported.
               </div>
             </div>
@@ -548,10 +548,10 @@ export const NotificationSettings: React.FC = () => {
             </div>
           </div>
 
-          <div className="p-4 rounded-xl bg-slate-900/60 border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
-              <div className="text-xs font-semibold text-white">Receipt matched with transaction</div>
-              <div className="text-[11px] text-slate-400 mt-0.5">
+              <div className="text-xs font-semibold text-slate-900 dark:text-white">Receipt matched with transaction</div>
+              <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                 Receive a notification when a receipt is successfully matched with a transaction.
               </div>
             </div>
@@ -573,17 +573,17 @@ export const NotificationSettings: React.FC = () => {
         {/* Investments */}
         <div className="glass-panel rounded-2xl p-6 space-y-4">
           <div>
-            <h3 className="text-sm font-bold text-white flex items-center gap-2">
-              <TrendingUp className="w-4 h-4 text-emerald-400" />
+            <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+              <TrendingUp className="w-4 h-4 text-emerald-500 dark:text-emerald-400" />
               <span>Investments</span>
             </h3>
-            <p className="text-xs text-slate-400 mt-0.5">Market and balance digests</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Market and balance digests</p>
           </div>
 
-          <div className="p-4 rounded-xl bg-slate-900/60 border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
-              <div className="text-xs font-semibold text-white">Daily top movers</div>
-              <div className="text-[11px] text-slate-400 mt-0.5">
+              <div className="text-xs font-semibold text-slate-900 dark:text-white">Daily top movers</div>
+              <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                 Receive an email with a summary of the account balance changes that happened on the previous day.
               </div>
             </div>
@@ -602,18 +602,18 @@ export const NotificationSettings: React.FC = () => {
         {/* Budget */}
         <div className="glass-panel rounded-2xl p-6 space-y-4">
           <div>
-            <h3 className="text-sm font-bold text-white flex items-center gap-2">
-              <DollarSign className="w-4 h-4 text-rose-400" />
+            <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+              <DollarSign className="w-4 h-4 text-rose-500 dark:text-rose-400" />
               <span>Budget</span>
             </h3>
-            <p className="text-xs text-slate-400 mt-0.5">Category spending limits with anti-spam protection</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Category spending limits with anti-spam protection</p>
           </div>
 
-          <div className="p-4 rounded-xl bg-slate-900/60 border border-slate-800 space-y-3">
+          <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 space-y-3">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
-                <div className="text-xs font-semibold text-white">Budget exceeded</div>
-                <div className="text-[11px] text-slate-400 mt-0.5">
+                <div className="text-xs font-semibold text-slate-900 dark:text-white">Budget exceeded</div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                   You&apos;ll receive an alert when you exceed your monthly budget in any category.
                 </div>
               </div>
@@ -628,10 +628,10 @@ export const NotificationSettings: React.FC = () => {
               </div>
             </div>
 
-            <div className="flex items-center gap-2 pt-2 border-t border-slate-800/60 text-[11px] text-slate-400">
-              <Shield className="w-3.5 h-3.5 text-indigo-400 flex-shrink-0" />
+            <div className="flex items-center gap-2 pt-2 border-t border-slate-200 dark:border-slate-800/60 text-[11px] text-slate-500 dark:text-slate-400">
+              <Shield className="w-3.5 h-3.5 text-indigo-500 dark:text-indigo-400 flex-shrink-0" />
               <span>
-                <strong className="text-slate-300">Anti-Spam Throttling:</strong> Max 1 alert per category per calendar month. Subsequent daily transactions in an exceeded category will not trigger duplicate notifications.
+                <strong className="text-slate-700 dark:text-slate-300">Anti-Spam Throttling:</strong> Max 1 alert per category per calendar month. Subsequent daily transactions in an exceeded category will not trigger duplicate notifications.
               </span>
             </div>
           </div>

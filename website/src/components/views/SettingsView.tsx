@@ -19,17 +19,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   return (
     <div className="space-y-6 animate-in fade-in duration-200">
-      {/* Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white tracking-tight flex items-center gap-2.5">
-            <Settings className="w-6 h-6 text-slate-400" />
-            <span>Settings</span>
-          </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            Manage your interface appearance, notifications, thresholds, and privacy
-          </p>
-        </div>
+      {/* Page Subheader & Tabs */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <p className="text-xs text-slate-500 dark:text-slate-400">
+          Appearance, preferences, alerts, categories, rules, and data backup
+        </p>
 
         {/* Tab Switcher */}
         <div className="flex items-center bg-slate-200/70 dark:bg-slate-900/90 p-1 rounded-xl border border-slate-300/80 dark:border-slate-800 self-start sm:self-auto">

@@ -119,36 +119,23 @@ export const InvestmentsView: React.FC<InvestmentsViewProps> = ({
   return (
     <div className="space-y-6 animate-in fade-in duration-200 max-w-full overflow-x-hidden">
       {/* View Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="min-w-0 flex-1">
-          <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white tracking-tight flex items-center gap-2.5">
-            <TrendingUp className="w-6 h-6 text-emerald-500 dark:text-emerald-400 shrink-0" />
-            <span className="truncate">Investments & Portfolio</span>
-          </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            {hasInvestments
-              ? `Tracking ${investAccounts.length} investment accounts totaling $${totalInvestments.toLocaleString(undefined, {
-                  minimumFractionDigits: 2,
-                  maximumFractionDigits: 2,
-                })}`
-              : 'No investment or brokerage accounts connected yet'}
-          </p>
-        </div>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <p className="text-xs text-slate-500 dark:text-slate-400">
+          {hasInvestments
+            ? `Tracking ${investAccounts.length} investment account${investAccounts.length === 1 ? '' : 's'} totaling $${totalInvestments.toLocaleString(undefined, {
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2,
+              })}`
+            : 'No investment or brokerage accounts connected yet'}
+        </p>
 
-        <div className="flex flex-wrap items-center gap-2 sm:gap-3 self-start sm:self-auto shrink-0">
-          <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs text-slate-700 dark:text-slate-300">
-            <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-            <span>Plaid Live Holdings Synced</span>
-          </div>
-
-          <button
-            onClick={onOpenPlaid}
-            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-500 shadow-sm transition-all cursor-pointer whitespace-nowrap"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Link Brokerage</span>
-          </button>
-        </div>
+        <button
+          onClick={onOpenPlaid}
+          className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-500 shadow-sm transition-all cursor-pointer whitespace-nowrap self-start sm:self-auto"
+        >
+          <Plus className="w-4 h-4" />
+          <span>Link Brokerage</span>
+        </button>
       </div>
 
       {/* Summary KPI Cards */}

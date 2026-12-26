@@ -115,7 +115,7 @@ export const EnvelopeTransactionsDrawer: React.FC<EnvelopeTransactionsDrawerProp
 
   return (
     <div
-      className="fixed inset-0 z-50 flex justify-end bg-slate-950/50 backdrop-blur-xs animate-in fade-in duration-150"
+      className="fixed inset-0 z-50 flex justify-end bg-slate-950/50 backdrop-blur-sm animate-in fade-in duration-150"
       onClick={onClose}
     >
       <div
