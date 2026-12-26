@@ -28,7 +28,7 @@ function CallbackContent() {
     localStorage.removeItem('lunaria_token');
 
     // Verify the HttpOnly session cookie set by backend
-    const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api';
+    const apiUrl = process.env.NEXT_PUBLIC_API_URL || '/api';
     fetch(`${apiUrl}/auth/me`, {
       credentials: 'include',
     })

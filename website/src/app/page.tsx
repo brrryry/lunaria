@@ -57,8 +57,7 @@ const WIDGET_TARGET_TAB: Record<string, { tab: string; label: string }> = {
   recurring_expenses: { tab: 'recurring', label: 'Recurring' },
 };
 
-const API_BASE =
-  process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api';
+import { API_BASE } from '@/lib/api';
 
 const VALID_TABS = [
   'dashboard',

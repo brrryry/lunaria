@@ -28,8 +28,7 @@ interface AccountsViewProps {
   onReconnectInstitution?: (inst: { id: string; name: string }) => void;
 }
 
-const API_BASE =
-  process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api';
+import { API_BASE } from '@/lib/api';
 
 export const AccountsView: React.FC<AccountsViewProps> = ({
   accounts = [],

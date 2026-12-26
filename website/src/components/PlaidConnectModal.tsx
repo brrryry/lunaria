@@ -52,8 +52,7 @@ interface PlaidConnectModalProps {
   updateItem?: UpdateItemInfo | null;
 }
 
-const API_BASE =
-  process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api';
+import { API_BASE } from '@/lib/api';
 
 export const PlaidConnectModal: React.FC<PlaidConnectModalProps> = ({
   isOpen,
@@ -124,7 +123,7 @@ export const PlaidConnectModal: React.FC<PlaidConnectModalProps> = ({
       console.error('Failed to create Plaid link token:', err);
       setErrorMsg(
         err.message ||
-          'Failed to connect to backend API on http://localhost:3001. Ensure backend is running.',
+          'Failed to connect to backend API. Ensure the backend service is running.',
       );
     } finally {
       setIsLoadingToken(false);

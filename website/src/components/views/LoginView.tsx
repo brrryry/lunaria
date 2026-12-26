@@ -11,7 +11,7 @@ export const LoginView: React.FC<LoginViewProps> = () => {
   const [error] = useState<string | null>(null);
   const [emailConsent, setEmailConsent] = useState<boolean>(true);
 
-  const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api';
+  const apiUrl = process.env.NEXT_PUBLIC_API_URL || '/api';
 
   const handleGoogleLogin = () => {
     // Store user's explicit email consent choice in localStorage

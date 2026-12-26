@@ -4,8 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { Target, AlertCircle, CheckCircle2, Loader2 } from 'lucide-react';
 import type { MonthlyBudgetSummary } from '@lunaria/types';
 
-const API_BASE =
-  process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api';
+import { API_BASE } from '@/lib/api';
 
 export const BudgetSnapshotWidget: React.FC = () => {
   const [budget, setBudget] = useState<MonthlyBudgetSummary | null>(null);

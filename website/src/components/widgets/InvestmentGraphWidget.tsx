@@ -6,8 +6,7 @@ import { TrendingUp, Loader2, Landmark } from 'lucide-react';
 const TIMEFRAMES = ['1M', '3M', '6M', '1Y', '3Y', '5Y', 'ALL'] as const;
 type Timeframe = (typeof TIMEFRAMES)[number];
 
-const API_BASE =
-  process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api';
+import { API_BASE } from '@/lib/api';
 
 interface BenchmarkSummary {
   name: string;

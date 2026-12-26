@@ -22,7 +22,7 @@ interface InvestmentsViewProps {
   onOpenPlaid?: () => void;
 }
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api';
+import { API_BASE } from '@/lib/api';
 
 export const InvestmentsView: React.FC<InvestmentsViewProps> = ({
   accounts = [],

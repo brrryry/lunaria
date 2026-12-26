@@ -37,8 +37,7 @@ interface TransactionsViewProps {
 
 type DateFilterOption = 'all' | '7d' | '30d' | 'quarter' | 'year' | 'custom';
 
-const API_BASE =
-  process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api';
+import { API_BASE } from '@/lib/api';
 
 export const TransactionsView: React.FC<TransactionsViewProps> = ({
   transactions = [],

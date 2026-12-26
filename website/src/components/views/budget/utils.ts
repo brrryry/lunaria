@@ -2,8 +2,7 @@ import { MonthlyBudgetSummary, CategoryBudgetEntry, Category } from '@lunaria/ty
 import { downloadCsv } from '@/lib/exportCsv';
 import { ExpenseFilter, ExpenseFilterCounts } from './types';
 
-export const API_BASE =
-  process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api';
+export { API_BASE } from '@/lib/api';
 
 export function getBudgetAuthHeaders(): Record<string, string> {
   const token =
