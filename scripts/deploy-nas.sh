@@ -67,8 +67,9 @@ while [ $# -gt 0 ]; do
 done
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+printf -v REMOTE_NAS_PATH '%q' "$NAS_PATH"
 
-SSH_OPTS=(-p "${NAS_PORT}" -o StrictHostKeyChecking=no)
+SSH_OPTS=(-p "${NAS_PORT}" -o StrictHostKeyChecking=accept-new)
 if [ -n "${SSH_KEY}" ] && [ -f "${SSH_KEY}" ]; then
   SSH_OPTS+=(-i "${SSH_KEY}" -o IdentitiesOnly=yes)
 fi
@@ -94,7 +95,7 @@ fi
 # 2. Ensure Stack Directory on NAS
 # ------------------------------------------------------------------------------
 echo "📁 Ensuring remote stack directory: ${NAS_PATH}..."
-ssh "${SSH_OPTS[@]}" "${NAS_USER}@${NAS_HOST}" "mkdir -p '${NAS_PATH}'"
+ssh "${SSH_OPTS[@]}" "${NAS_USER}@${NAS_HOST}" "mkdir -p ${REMOTE_NAS_PATH}"
 
 # ------------------------------------------------------------------------------
 # 3. Stream & Synchronize Files to NAS
@@ -124,7 +125,7 @@ fi
 tar -czf - \
   "${TAR_EXCLUDES[@]}" \
   -C "${REPO_ROOT}" . \
-  | ssh "${SSH_OPTS[@]}" "${NAS_USER}@${NAS_HOST}" "tar -xzf - -C '${NAS_PATH}'"
+  | ssh "${SSH_OPTS[@]}" "${NAS_USER}@${NAS_HOST}" "tar -xzf - -C ${REMOTE_NAS_PATH}"
 
 echo "✅ Files successfully transferred."
 
@@ -134,16 +135,12 @@ echo "✅ Files successfully transferred."
 echo "🚀 Building and launching containers on NAS via Docker Compose..."
 
 ssh "${SSH_OPTS[@]}" "${NAS_USER}@${NAS_HOST}" "
-  cd '${NAS_PATH}'
+  cd ${REMOTE_NAS_PATH}
 
-  # Warn if .env is missing in the stack directory
   if [ ! -f .env ]; then
-    echo '⚠️  WARNING: No .env file found in ${NAS_PATH}!'
-    if [ -f .env.example ]; then
-      echo '   Creating default .env from .env.example...'
-      cp .env.example .env
-      echo '   Please edit ${NAS_PATH}/.env with production credentials.'
-    fi
+    printf '❌ Error: No .env file found in %s!\n' ${REMOTE_NAS_PATH} >&2
+    printf '   Create %s/.env with production credentials (or pass --with-env) before deploying.\n' ${REMOTE_NAS_PATH} >&2
+    exit 1
   fi
 
   docker compose up -d --build --remove-orphans
