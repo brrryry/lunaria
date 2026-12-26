@@ -610,7 +610,7 @@ export default function DashboardPage() {
                       setDragOverWidgetId(null);
                     }}
                     onClick={(e) => handleWidgetCardClick(e, targetInfo?.tab)}
-                    className={`relative group rounded-2xl transition-all duration-200 ${
+                    className={`relative group rounded-2xl transition-all duration-200 hover:z-20 ${
                       isFull ? 'lg:col-span-2' : 'lg:col-span-1'
                     } ${
                       !isEditingLayout && targetInfo

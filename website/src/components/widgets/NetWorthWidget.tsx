@@ -211,7 +211,7 @@ const formatAxisMetric = (val: number): string => {
   });
 
   return (
-    <div className="glass-panel glass-panel-hover rounded-2xl p-4 sm:p-6 flex flex-col justify-between h-full relative overflow-hidden">
+    <div className="glass-panel glass-panel-hover rounded-2xl p-4 sm:p-6 flex flex-col justify-between h-full relative overflow-visible hover:z-20">
       {/* Top Bar */}
       <div>
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3">
@@ -288,7 +288,7 @@ const formatAxisMetric = (val: number): string => {
       </div>
 
       {/* Interactive Net Worth Graph with Left Vertical Metrics */}
-      <div className="relative w-full h-40 my-4 overflow-hidden rounded-xl">
+      <div className="relative w-full h-40 my-4 overflow-visible rounded-xl">
         {!hasAccounts || !svgGeometry ? (
           <div className="w-full h-full flex flex-col items-center justify-center text-center p-4 border border-dashed border-slate-200 dark:border-slate-800/80 rounded-xl bg-slate-50/50 dark:bg-slate-950/30">
             <div className="text-xs text-slate-600 dark:text-slate-400 font-medium">
@@ -314,7 +314,7 @@ const formatAxisMetric = (val: number): string => {
             </div>
 
             {/* Main Chart Area */}
-            <div className="relative flex-1 h-full overflow-hidden">
+            <div className="relative flex-1 h-full overflow-visible">
               <svg
                 viewBox={`0 0 ${svgGeometry.width} ${svgGeometry.height}`}
                 className="w-full h-full overflow-visible"
@@ -382,9 +382,13 @@ const formatAxisMetric = (val: number): string => {
               {/* Hover Tooltip */}
               {hoveredPoint && (
                 <div
-                  className="absolute pointer-events-none -translate-x-1/2 -translate-y-12 bg-white/95 dark:bg-slate-900/95 border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 rounded-lg shadow-xl text-center z-10"
+                  className={`absolute pointer-events-none -translate-x-1/2 ${
+                    hoveredPoint.y / svgGeometry.height < 0.35
+                      ? 'translate-y-3'
+                      : '-translate-y-full -mt-3'
+                  } bg-white/95 dark:bg-slate-900/95 border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 rounded-lg shadow-xl text-center z-30 whitespace-nowrap`}
                   style={{
-                    left: `${(hoveredPoint.x / svgGeometry.width) * 100}%`,
+                    left: `${Math.min(88, Math.max(12, (hoveredPoint.x / svgGeometry.width) * 100))}%`,
                     top: `${(hoveredPoint.y / svgGeometry.height) * 100}%`,
                   }}
                 >

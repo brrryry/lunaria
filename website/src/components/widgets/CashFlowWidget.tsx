@@ -229,7 +229,7 @@ export const CashFlowWidget: React.FC<CashFlowWidgetProps> = ({
   });
 
   return (
-    <div className="glass-panel glass-panel-hover rounded-2xl p-4 sm:p-5 flex flex-col h-full min-w-0">
+    <div className="glass-panel glass-panel-hover rounded-2xl p-4 sm:p-5 flex flex-col h-full min-w-0 relative hover:z-20">
       {/* 1. Header */}
       <div>
         <div className="flex items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-400 mb-2 gap-2 min-w-0">
@@ -447,7 +447,7 @@ export const CashFlowWidget: React.FC<CashFlowWidgetProps> = ({
 
             {/* Hover Tooltip Card */}
             {hoveredBucket && (
-              <div className="absolute -top-12 left-1/2 -translate-x-1/2 z-20 bg-slate-900/95 border border-slate-700/80 px-3 py-1.5 rounded-xl shadow-2xl backdrop-blur-sm pointer-events-none flex items-center gap-3 whitespace-nowrap animate-in fade-in duration-150">
+              <div className="absolute -top-12 left-1/2 -translate-x-1/2 z-30 bg-slate-900/95 border border-slate-700/80 px-3 py-1.5 rounded-xl shadow-2xl backdrop-blur-sm pointer-events-none flex items-center gap-3 whitespace-nowrap">
                 <div>
                   <span className="text-[10px] uppercase tracking-wider font-bold text-slate-400">
                     {hoveredBucket.fullLabel}

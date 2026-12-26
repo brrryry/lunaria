@@ -257,7 +257,7 @@ export const InvestmentGraphWidget: React.FC<InvestmentGraphWidgetProps> = ({
   });
 
   return (
-    <div className="glass-panel glass-panel-hover rounded-2xl p-4 sm:p-6 flex flex-col justify-between relative overflow-hidden min-w-0 max-w-full">
+    <div className="glass-panel glass-panel-hover rounded-2xl p-4 sm:p-6 flex flex-col justify-between relative overflow-visible hover:z-20 min-w-0 max-w-full">
       {/* Top Header & Metrics */}
       <div className="flex flex-wrap items-start justify-between gap-3 sm:gap-4 mb-3 min-w-0">
         <div className="min-w-0 flex-1">
@@ -403,7 +403,7 @@ export const InvestmentGraphWidget: React.FC<InvestmentGraphWidgetProps> = ({
       )}
 
       {/* Main Chart Area */}
-      <div className="relative w-full h-48 mt-1 overflow-hidden rounded-xl">
+      <div className="relative w-full h-48 mt-1 overflow-visible rounded-xl">
         {isLoading ? (
           <div className="w-full h-full flex items-center justify-center">
             <Loader2 className="w-6 h-6 text-indigo-400 animate-spin" />
@@ -561,10 +561,14 @@ export const InvestmentGraphWidget: React.FC<InvestmentGraphWidgetProps> = ({
             {/* Multi-Series Hover Tooltip */}
             {hoveredPoint && (
               <div
-                className="absolute pointer-events-none -translate-x-1/2 -translate-y-24 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 px-3 py-2 rounded-xl shadow-lg z-20 min-w-[160px] max-w-[220px]"
+                className={`absolute pointer-events-none -translate-x-1/2 ${
+                  hoveredPoint.y / svgGeometry.height < 0.45
+                    ? 'translate-y-3'
+                    : '-translate-y-full -mt-3'
+                } bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 px-3 py-2 rounded-xl shadow-lg z-30 min-w-[160px] max-w-[220px]`}
                 style={{
                   left: `${Math.min(82, Math.max(18, (hoveredPoint.x / svgGeometry.width) * 100))}%`,
-                  top: `${Math.max(8, (hoveredPoint.y / svgGeometry.height) * 100)}%`,
+                  top: `${(hoveredPoint.y / svgGeometry.height) * 100}%`,
                 }}
               >
                 <div className="text-[10px] text-slate-500 dark:text-slate-400 font-medium mb-1.5 border-b border-slate-200 dark:border-slate-800 pb-1">
