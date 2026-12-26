@@ -4,7 +4,9 @@
 # Targets: bryan-nas.gkhomenetwork.lan (/volume1/docker/stacks/lunaria)
 #
 # Usage:
-#   bash scripts/deploy-nas.sh                     # Default deploy (uses ~/.ssh/nas if present)
+#   bash scripts/deploy-nas.sh                     # Default build deploy (uses ~/.ssh/nas if present)
+#   bash scripts/deploy-nas.sh --pull              # Pull prebuilt GHCR images using docker-compose.nas.yml
+#   bash scripts/deploy-nas.sh --pull --tag=sha-ab # Pull a specific GHCR image tag
 #   bash scripts/deploy-nas.sh --with-env          # Deploy and sync local .env to NAS
 #   bash scripts/deploy-nas.sh -i ~/.ssh/custom_key# Custom SSH key
 # ==============================================================================
@@ -27,11 +29,21 @@ fi
 SSH_KEY="${SSH_KEY:-$DEFAULT_KEY}"
 
 SYNC_ENV=false
+PULL_MODE=false
+IMAGE_TAG="${LUNARIA_IMAGE_TAG:-latest}"
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --with-env)
       SYNC_ENV=true
+      shift
+      ;;
+    --pull)
+      PULL_MODE=true
+      shift
+      ;;
+    --tag=*)
+      IMAGE_TAG="${1#*=}"
       shift
       ;;
     -i)
@@ -56,7 +68,7 @@ while [ $# -gt 0 ]; do
       shift
       ;;
     -h|--help)
-      echo "Usage: $0 [--with-env] [-i <key> | --identity=<key>] [--user=<user>] [--host=<host>] [--path=<path>]"
+      echo "Usage: $0 [--pull] [--tag=<tag>] [--with-env] [-i <key> | --identity=<key>] [--user=<user>] [--host=<host>] [--path=<path>]"
       exit 0
       ;;
     *)
@@ -66,8 +78,14 @@ while [ $# -gt 0 ]; do
   esac
 done
 
+if ! [[ "$IMAGE_TAG" =~ ^[a-zA-Z0-9._-]+$ ]]; then
+  echo "❌ Error: Invalid image tag '${IMAGE_TAG}'." >&2
+  exit 1
+fi
+
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 printf -v REMOTE_NAS_PATH '%q' "$NAS_PATH"
+printf -v REMOTE_IMAGE_TAG '%q' "$IMAGE_TAG"
 
 SSH_OPTS=(-p "${NAS_PORT}" -o StrictHostKeyChecking=accept-new)
 if [ -n "${SSH_KEY}" ] && [ -f "${SSH_KEY}" ]; then
@@ -101,53 +119,89 @@ ssh "${SSH_OPTS[@]}" "${NAS_USER}@${NAS_HOST}" "mkdir -p ${REMOTE_NAS_PATH}"
 # 3. Stream & Synchronize Files to NAS
 # (Uses tar streaming to bypass Synology DSM custom rsync permission limitations)
 # ------------------------------------------------------------------------------
-echo "📦 Packaging and streaming Lunaria files to ${NAS_PATH}..."
-
-TAR_EXCLUDES=(
-  --exclude='node_modules'
-  --exclude='.git'
-  --exclude='.turbo'
-  --exclude='.next'
-  --exclude='dist'
-  --exclude='tests'
-  --exclude='*.log'
-  --exclude='.env.local'
-  --exclude='.env.*.local'
-)
-
-if [ "$SYNC_ENV" = false ]; then
-  TAR_EXCLUDES+=(--exclude='.env')
-  echo "🔒 Preserving remote .env on NAS (pass --with-env to overwrite)"
-else
-  echo "⚠️  --with-env flag passed: Syncing local .env to NAS"
-fi
-
-tar -czf - \
-  "${TAR_EXCLUDES[@]}" \
-  -C "${REPO_ROOT}" . \
-  | ssh "${SSH_OPTS[@]}" "${NAS_USER}@${NAS_HOST}" "tar -xzf - -C ${REMOTE_NAS_PATH}"
-
-echo "✅ Files successfully transferred."
-
-# ------------------------------------------------------------------------------
-# 4. Trigger Docker Build & Compose Up on NAS
-# ------------------------------------------------------------------------------
-echo "🚀 Building and launching containers on NAS via Docker Compose..."
-
-ssh "${SSH_OPTS[@]}" "${NAS_USER}@${NAS_HOST}" "
-  cd ${REMOTE_NAS_PATH}
-
-  if [ ! -f .env ]; then
-    printf '❌ Error: No .env file found in %s!\n' ${REMOTE_NAS_PATH} >&2
-    printf '   Create %s/.env with production credentials (or pass --with-env) before deploying.\n' ${REMOTE_NAS_PATH} >&2
+if [ "$PULL_MODE" = true ]; then
+  if [ ! -f "${REPO_ROOT}/docker-compose.nas.yml" ]; then
+    echo "❌ Error: docker-compose.nas.yml not found in ${REPO_ROOT}." >&2
     exit 1
   fi
 
-  docker compose up -d --build --remove-orphans
-  echo ''
-  echo '📊 Container Status:'
-  docker compose ps
-"
+  echo "📦 Syncing docker-compose.nas.yml -> ${NAS_PATH}/compose.yaml..."
+  ssh "${SSH_OPTS[@]}" "${NAS_USER}@${NAS_HOST}" "cat > ${REMOTE_NAS_PATH}/compose.yaml" < "${REPO_ROOT}/docker-compose.nas.yml"
+
+  if [ "$SYNC_ENV" = true ]; then
+    echo "⚠️  --with-env flag passed: Syncing local .env to NAS"
+    ssh "${SSH_OPTS[@]}" "${NAS_USER}@${NAS_HOST}" "cat > ${REMOTE_NAS_PATH}/.env" < "${REPO_ROOT}/.env"
+  else
+    echo "🔒 Preserving remote .env on NAS (pass --with-env to overwrite)"
+  fi
+
+  echo "✅ Compose file synced."
+
+  echo "🚀 Pulling GHCR images (tag: ${IMAGE_TAG}) and launching containers on NAS..."
+  ssh "${SSH_OPTS[@]}" "${NAS_USER}@${NAS_HOST}" "
+    cd ${REMOTE_NAS_PATH}
+
+    if [ ! -f .env ]; then
+      printf '❌ Error: No .env file found in %s!\n' ${REMOTE_NAS_PATH} >&2
+      printf '   Create %s/.env with production credentials (or pass --with-env) before deploying.\n' ${REMOTE_NAS_PATH} >&2
+      exit 1
+    fi
+
+    LUNARIA_IMAGE_TAG=${REMOTE_IMAGE_TAG} docker compose pull
+    LUNARIA_IMAGE_TAG=${REMOTE_IMAGE_TAG} docker compose up -d --remove-orphans
+    echo ''
+    echo '📊 Container Status:'
+    docker compose ps
+  "
+else
+  echo "📦 Packaging and streaming Lunaria files to ${NAS_PATH}..."
+
+  TAR_EXCLUDES=(
+    --exclude='node_modules'
+    --exclude='.git'
+    --exclude='.turbo'
+    --exclude='.next'
+    --exclude='dist'
+    --exclude='tests'
+    --exclude='*.log'
+    --exclude='.env.local'
+    --exclude='.env.*.local'
+  )
+
+  if [ "$SYNC_ENV" = false ]; then
+    TAR_EXCLUDES+=(--exclude='.env')
+    echo "🔒 Preserving remote .env on NAS (pass --with-env to overwrite)"
+  else
+    echo "⚠️  --with-env flag passed: Syncing local .env to NAS"
+  fi
+
+  tar -czf - \
+    "${TAR_EXCLUDES[@]}" \
+    -C "${REPO_ROOT}" . \
+    | ssh "${SSH_OPTS[@]}" "${NAS_USER}@${NAS_HOST}" "tar -xzf - -C ${REMOTE_NAS_PATH}"
+
+  echo "✅ Files successfully transferred."
+
+  # ------------------------------------------------------------------------------
+  # 4. Trigger Docker Build & Compose Up on NAS
+  # ------------------------------------------------------------------------------
+  echo "🚀 Building and launching containers on NAS via Docker Compose..."
+
+  ssh "${SSH_OPTS[@]}" "${NAS_USER}@${NAS_HOST}" "
+    cd ${REMOTE_NAS_PATH}
+
+    if [ ! -f .env ]; then
+      printf '❌ Error: No .env file found in %s!\n' ${REMOTE_NAS_PATH} >&2
+      printf '   Create %s/.env with production credentials (or pass --with-env) before deploying.\n' ${REMOTE_NAS_PATH} >&2
+      exit 1
+    fi
+
+    docker compose up -d --build --remove-orphans
+    echo ''
+    echo '📊 Container Status:'
+    docker compose ps
+  "
+fi
 
 echo "========================================================"
 echo "🎉 Deployment complete!"

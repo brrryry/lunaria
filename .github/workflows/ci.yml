@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - master
+  pull_request:
+    branches:
+      - master
+
+jobs:
+  build-and-test:
+    name: Build & Test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build packages & backend
+        run: |
+          pnpm --filter @lunaria/types build
+          pnpm --filter @lunaria/db build
+          pnpm --filter @lunaria/backend build
+
+      - name: Build website
+        env:
+          NEXT_PUBLIC_API_URL: /api
+        run: pnpm --filter @lunaria/website build
+
+      - name: Run offline tests
+        run: npx vitest run --exclude tests/plaid-integration.test.ts

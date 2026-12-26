@@ -320,6 +320,19 @@ describe('Docker configuration hardening', () => {
     expect(websiteBlock).toContain('PORT=3000');
     expect(websiteBlock).toContain('INTERNAL_API_URL=${INTERNAL_API_URL:-http://backend:3001}');
   });
+
+  it('configures docker-compose.nas.yml for GHCR pull-only NAS deploys without website env_file', () => {
+    const nasComposePath = path.join(REPO_ROOT, 'docker-compose.nas.yml');
+    const nasCompose = fs.readFileSync(nasComposePath, 'utf8');
+    const backendBlock = extractComposeServiceBlock(nasCompose, 'backend');
+    const websiteBlock = extractComposeServiceBlock(nasCompose, 'website');
+
+    expect(backendBlock).toContain('ghcr.io/brrryry/lunaria-backend:');
+    expect(backendBlock).toContain('healthcheck:');
+    expect(websiteBlock).toContain('ghcr.io/brrryry/lunaria-website:');
+    expect(websiteBlock).not.toMatch(/^\s*env_file:/m);
+    expect(websiteBlock).toContain('condition: service_healthy');
+  });
 });
 
 describe('scripts/deploy-nas.sh and openclaw-skill/lunaria.sh static hardening', () => {

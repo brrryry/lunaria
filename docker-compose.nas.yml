@@ -1,0 +1,55 @@
+# Lunaria Synology NAS Dockge Stack (Pull-Only from GHCR)
+# Connects to external PostgreSQL and Redis configured via .env
+#
+# Usage on NAS:
+#   docker compose pull && docker compose up -d --remove-orphans
+
+services:
+  backend:
+    image: ghcr.io/brrryry/lunaria-backend:${LUNARIA_IMAGE_TAG:-latest}
+    container_name: lunaria-backend
+    restart: unless-stopped
+    ports:
+      - "${PORT:-3001}:3001"
+    env_file:
+      - .env
+    environment:
+      - NODE_ENV=production
+      - PORT=3001
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    labels:
+      - "com.centurylinklabs.watchtower.enable=true"
+    networks:
+      - app_lunaria
+      - net_pp
+
+  website:
+    image: ghcr.io/brrryry/lunaria-website:${LUNARIA_IMAGE_TAG:-latest}
+    container_name: lunaria-website
+    restart: unless-stopped
+    ports:
+      - "3003:3000"
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+      - INTERNAL_API_URL=${INTERNAL_API_URL:-http://backend:3001}
+    depends_on:
+      backend:
+        condition: service_healthy
+    labels:
+      - "com.centurylinklabs.watchtower.enable=true"
+    networks:
+      - app_lunaria
+
+networks:
+  app_lunaria:
+    external: true
+    name: net-lunaria
+  net_pp:
+    external: true
+    name: net-pp
