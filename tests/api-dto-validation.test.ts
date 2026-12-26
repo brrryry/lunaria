@@ -103,37 +103,40 @@ beforeAll(() => {
 }, 30000);
 
 describe('Controller @Body() DTO metadata', () => {
-  it('emits real DTO class constructors (not Object/erased types) for all validated endpoints', () => {
-    const cases: Array<[any, string, string]> = [
-      [BudgetController, 'updateBudget', 'UpdateBudgetClassDto'],
-      [BudgetController, 'copyPreviousMonth', 'CopyPreviousMonthDto'],
-      [CategoriesController, 'createCategory', 'CreateCategoryClassDto'],
-      [CategoriesController, 'updateCategory', 'UpdateCategoryClassDto'],
-      [TransactionsController, 'updateAccount', 'UpdateAccountDto'],
-      [TransactionsController, 'updateCategory', 'UpdateTransactionCategoryClassDto'],
-      [PlaidController, 'exchangePublicToken', 'ExchangePublicTokenDto'],
-      [PlaidController, 'dismissRecurring', 'DismissRecurringDto'],
-      [PlaidController, 'restoreRecurring', 'RestoreRecurringDto'],
-      [PlaidController, 'createManualRecurring', 'CreateManualRecurringClassDto'],
-      [NotificationsController, 'subscribePush', 'PushSubscriptionClassDto'],
-      [NotificationsController, 'unsubscribePush', 'UnsubscribePushDto'],
-      [NotificationsController, 'updatePreferences', 'UpdatePreferencesClassDto'],
-      [WidgetsController, 'saveLayout', 'SaveWidgetsLayoutDto'],
-      [AgentController, 'categorize', 'AgentCategorizeDto'],
-      [AgentController, 'setBudget', 'AgentSetBudgetDto'],
+  it('emits concrete DTO class constructors for all validated endpoints', () => {
+    const cases: Array<[any, string]> = [
+      [BudgetController, 'updateBudget'],
+      [BudgetController, 'copyPreviousMonth'],
+      [CategoriesController, 'createCategory'],
+      [CategoriesController, 'updateCategory'],
+      [TransactionsController, 'updateAccount'],
+      [TransactionsController, 'updateCategory'],
+      [PlaidController, 'exchangePublicToken'],
+      [PlaidController, 'dismissRecurring'],
+      [PlaidController, 'restoreRecurring'],
+      [PlaidController, 'createManualRecurring'],
+      [NotificationsController, 'subscribePush'],
+      [NotificationsController, 'unsubscribePush'],
+      [NotificationsController, 'updatePreferences'],
+      [WidgetsController, 'saveLayout'],
+      [AgentController, 'categorize'],
+      [AgentController, 'setBudget'],
     ];
 
-    for (const [ctrl, method, expectedName] of cases) {
+    const nonDtoConstructors = [Object, Array, String, Number, Boolean, undefined];
+    for (const [ctrl, method] of cases) {
       const metatype = getBodyMetatype(ctrl, method);
       expect(metatype, `${ctrl.name}.${method} metatype`).toBeTypeOf('function');
-      expect(metatype, `${ctrl.name}.${method} should not be Object`).not.toBe(Object);
-      expect(metatype.name, `${ctrl.name}.${method} DTO name`).toBe(expectedName);
+      expect(
+        nonDtoConstructors.includes(metatype),
+        `${ctrl.name}.${method} should emit a concrete class constructor`,
+      ).toBe(false);
     }
   });
 });
 
 describe('ValidationPipe enforcement', () => {
-  it('validates UpdateBudgetClassDto', async () => {
+  it('validates BudgetController.updateBudget body', async () => {
     const metatype = getBodyMetatype(BudgetController, 'updateBudget');
 
     await expect(
@@ -186,7 +189,7 @@ describe('ValidationPipe enforcement', () => {
     ).rejects.toThrow();
   });
 
-  it('validates CopyPreviousMonthDto', async () => {
+  it('validates BudgetController.copyPreviousMonth body', async () => {
     const metatype = getBodyMetatype(BudgetController, 'copyPreviousMonth');
     await expect(
       pipe.transform({ month: '2026-12' }, { type: 'body', metatype }),
@@ -196,7 +199,7 @@ describe('ValidationPipe enforcement', () => {
     ).rejects.toThrow();
   });
 
-  it('validates ExchangePublicTokenDto', async () => {
+  it('validates PlaidController.exchangePublicToken body', async () => {
     const metatype = getBodyMetatype(PlaidController, 'exchangePublicToken');
 
     await expect(
@@ -234,9 +237,191 @@ describe('ValidationPipe enforcement', () => {
         { type: 'body', metatype },
       ),
     ).rejects.toThrow();
+
+    await expect(
+      pipe.transform(
+        {
+          publicToken: 'public-sandbox-123',
+          userId: '11111111-1111-4111-8111-111111111111',
+          metadata: {
+            institutionId: 'ins_109508',
+            institutionName: 'Chase',
+            accounts: [{ id: 'acc_1', name: 'Checking', mask: '0000', type: 'depository' }],
+          },
+          isAdmin: true,
+        },
+        { type: 'body', metatype },
+      ),
+    ).rejects.toThrow();
   });
 
-  it('validates UpdatePreferencesClassDto', async () => {
+  it('passes authenticated userId instead of spoofed body userId in PlaidController.exchangePublicToken', async () => {
+    const authenticatedUserId = '22222222-2222-4222-8222-222222222222';
+    const spoofedUserId = '99999999-9999-4999-8999-999999999999';
+    const exchangePublicToken = vi.fn().mockResolvedValue({ itemId: 'item_1' });
+    const ctrl = new PlaidController({ exchangePublicToken });
+    const payload = {
+      publicToken: 'public-sandbox-123',
+      userId: spoofedUserId,
+      metadata: {
+        institutionId: 'ins_109508',
+        institutionName: 'Chase',
+        accounts: [{ id: 'acc_1', name: 'Checking', mask: '0000', type: 'depository' }],
+      },
+    };
+
+    const routeArgs: Record<string, any> =
+      Reflect.getMetadata(ROUTE_ARGS_METADATA, PlaidController, 'exchangePublicToken') || {};
+    const entries = Object.entries(routeArgs);
+    const bodyEntry = entries.find(([key]) => key.startsWith('3:'));
+    const authEntry = entries.find(([key]) => !key.startsWith('3:'));
+    const args: any[] = [];
+    if (bodyEntry) {
+      args[bodyEntry[1].index] = payload;
+    }
+    if (authEntry) {
+      args[authEntry[1].index] = authenticatedUserId;
+    }
+
+    await ctrl.exchangePublicToken(...args);
+
+    expect(exchangePublicToken).toHaveBeenCalledTimes(1);
+    const serializedArgs = JSON.stringify(exchangePublicToken.mock.calls[0]);
+    expect(serializedArgs).toContain(authenticatedUserId);
+    expect(serializedArgs).not.toContain(spoofedUserId);
+  });
+
+  it('validates PlaidController.dismissRecurring body', async () => {
+    const metatype = getBodyMetatype(PlaidController, 'dismissRecurring');
+
+    await expect(
+      pipe.transform({ streamId: 'stream_123' }, { type: 'body', metatype }),
+    ).resolves.toBeDefined();
+
+    await expect(
+      pipe.transform({}, { type: 'body', metatype }),
+    ).rejects.toThrow();
+
+    await expect(
+      pipe.transform({ streamId: '' }, { type: 'body', metatype }),
+    ).rejects.toThrow();
+
+    await expect(
+      pipe.transform({ streamId: 12345 }, { type: 'body', metatype }),
+    ).rejects.toThrow();
+
+    await expect(
+      pipe.transform({ streamId: 'stream_123', extraField: true }, { type: 'body', metatype }),
+    ).rejects.toThrow();
+  });
+
+  it('validates PlaidController.restoreRecurring body', async () => {
+    const metatype = getBodyMetatype(PlaidController, 'restoreRecurring');
+
+    await expect(
+      pipe.transform({ streamId: 'stream_123' }, { type: 'body', metatype }),
+    ).resolves.toBeDefined();
+
+    await expect(
+      pipe.transform({}, { type: 'body', metatype }),
+    ).rejects.toThrow();
+
+    await expect(
+      pipe.transform({ streamId: '' }, { type: 'body', metatype }),
+    ).rejects.toThrow();
+
+    await expect(
+      pipe.transform({ streamId: 12345 }, { type: 'body', metatype }),
+    ).rejects.toThrow();
+
+    await expect(
+      pipe.transform({ streamId: 'stream_123', extraField: true }, { type: 'body', metatype }),
+    ).rejects.toThrow();
+  });
+
+  it('validates NotificationsController.subscribePush body', async () => {
+    const metatype = getBodyMetatype(NotificationsController, 'subscribePush');
+
+    await expect(
+      pipe.transform(
+        {
+          platform: 'web',
+          token: 'https://fcm.googleapis.com/fcm/send/abc123',
+          endpoint: 'https://fcm.googleapis.com/fcm/send/abc123',
+          keys: { p256dh: 'p256dh-key', auth: 'auth-key' },
+          userAgent: 'Mozilla/5.0',
+        },
+        { type: 'body', metatype },
+      ),
+    ).resolves.toBeDefined();
+
+    await expect(
+      pipe.transform(
+        {
+          platform: 'web',
+          endpoint: 'https://fcm.googleapis.com/fcm/send/abc123',
+          keys: { p256dh: 'p256dh-key', auth: 'auth-key' },
+        },
+        { type: 'body', metatype },
+      ),
+    ).rejects.toThrow();
+
+    await expect(
+      pipe.transform(
+        {
+          platform: 'desktop',
+          token: 'https://fcm.googleapis.com/fcm/send/abc123',
+          endpoint: 'https://fcm.googleapis.com/fcm/send/abc123',
+          keys: { p256dh: 'p256dh-key', auth: 'auth-key' },
+        },
+        { type: 'body', metatype },
+      ),
+    ).rejects.toThrow();
+
+    await expect(
+      pipe.transform(
+        {
+          platform: 'web',
+          token: 'https://fcm.googleapis.com/fcm/send/abc123',
+          endpoint: 'https://fcm.googleapis.com/fcm/send/abc123',
+          keys: { p256dh: 'p256dh-key', auth: 'auth-key' },
+          extraField: true,
+        },
+        { type: 'body', metatype },
+      ),
+    ).rejects.toThrow();
+  });
+
+  it('validates NotificationsController.unsubscribePush body', async () => {
+    const metatype = getBodyMetatype(NotificationsController, 'unsubscribePush');
+
+    await expect(
+      pipe.transform(
+        { token: 'https://fcm.googleapis.com/fcm/send/abc123' },
+        { type: 'body', metatype },
+      ),
+    ).resolves.toBeDefined();
+
+    await expect(
+      pipe.transform(
+        { endpoint: 'https://fcm.googleapis.com/fcm/send/abc123' },
+        { type: 'body', metatype },
+      ),
+    ).rejects.toThrow();
+
+    await expect(
+      pipe.transform(
+        { token: 'https://fcm.googleapis.com/fcm/send/abc123', extraField: true },
+        { type: 'body', metatype },
+      ),
+    ).rejects.toThrow();
+
+    await expect(
+      pipe.transform({}, { type: 'body', metatype }),
+    ).rejects.toThrow();
+  });
+
+  it('validates NotificationsController.updatePreferences body', async () => {
     const metatype = getBodyMetatype(NotificationsController, 'updatePreferences');
 
     await expect(
@@ -295,7 +480,39 @@ describe('ValidationPipe enforcement', () => {
     ).rejects.toThrow();
   });
 
-  it('validates UpdateTransactionCategoryClassDto', async () => {
+  it('validates TransactionsController.updateAccount body', async () => {
+    const metatype = getBodyMetatype(TransactionsController, 'updateAccount');
+
+    await expect(
+      pipe.transform({ isHidden: true }, { type: 'body', metatype }),
+    ).resolves.toBeDefined();
+
+    await expect(
+      pipe.transform({ creditLimit: 5000 }, { type: 'body', metatype }),
+    ).resolves.toBeDefined();
+
+    await expect(
+      pipe.transform({ creditLimit: null }, { type: 'body', metatype }),
+    ).resolves.toBeDefined();
+
+    await expect(
+      pipe.transform({ isHidden: 'yes' }, { type: 'body', metatype }),
+    ).rejects.toThrow();
+
+    await expect(
+      pipe.transform({ creditLimit: -100 }, { type: 'body', metatype }),
+    ).rejects.toThrow();
+
+    await expect(
+      pipe.transform({ creditLimit: 'abc' }, { type: 'body', metatype }),
+    ).rejects.toThrow();
+
+    await expect(
+      pipe.transform({ isHidden: true, extraField: 'nope' }, { type: 'body', metatype }),
+    ).rejects.toThrow();
+  });
+
+  it('validates TransactionsController.updateCategory body', async () => {
     const metatype = getBodyMetatype(TransactionsController, 'updateCategory');
 
     await expect(
@@ -310,7 +527,7 @@ describe('ValidationPipe enforcement', () => {
     ).rejects.toThrow();
   });
 
-  it('validates CreateCategoryClassDto and UpdateCategoryClassDto', async () => {
+  it('validates CategoriesController.createCategory and updateCategory bodies', async () => {
     const createMeta = getBodyMetatype(CategoriesController, 'createCategory');
     const updateMeta = getBodyMetatype(CategoriesController, 'updateCategory');
 
@@ -332,7 +549,7 @@ describe('ValidationPipe enforcement', () => {
     ).rejects.toThrow();
   });
 
-  it('validates SaveWidgetsLayoutDto', async () => {
+  it('validates WidgetsController.saveLayout body', async () => {
     const metatype = getBodyMetatype(WidgetsController, 'saveLayout');
 
     await expect(
@@ -372,7 +589,7 @@ describe('ValidationPipe enforcement', () => {
     ).rejects.toThrow();
   });
 
-  it('validates AgentCategorizeDto and AgentSetBudgetDto', async () => {
+  it('validates AgentController.categorize and setBudget bodies', async () => {
     const catMeta = getBodyMetatype(AgentController, 'categorize');
     const budgetMeta = getBodyMetatype(AgentController, 'setBudget');
 
@@ -407,7 +624,7 @@ describe('ValidationPipe enforcement', () => {
     ).rejects.toThrow();
   });
 
-  it('validates CreateManualRecurringClassDto', async () => {
+  it('validates PlaidController.createManualRecurring body', async () => {
     const metatype = getBodyMetatype(PlaidController, 'createManualRecurring');
 
     await expect(
