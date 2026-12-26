@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 # ==============================================================================
 # Lunaria -> Dockge NAS Deployment Script
-# Targets: bryan-nas.gkhomenetwork.lan (/volume1/docker/stacks/lunaria)
+#
+# Configuration is loaded from (in increasing precedence):
+#   1. Gitignored .env.deploy (or scripts/.deploy-nas.env)
+#   2. Environment variables: NAS_USER, NAS_HOST, NAS_PORT, NAS_PATH, SSH_KEY
+#   3. CLI flags: --user=<user> --host=<host> --port=<port> --path=<path>
 #
 # Usage:
 #   bash scripts/deploy-nas.sh                     # Default build deploy (uses ~/.ssh/nas if present)
@@ -13,11 +17,24 @@
 
 set -euo pipefail
 
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+# Load optional gitignored local deployment config before reading defaults/flags
+for DEPLOY_ENV_FILE in "${REPO_ROOT}/.env.deploy" "${REPO_ROOT}/scripts/.deploy-nas.env"; do
+  if [ -f "$DEPLOY_ENV_FILE" ]; then
+    set -a
+    # shellcheck disable=SC1090
+    source "$DEPLOY_ENV_FILE"
+    set +a
+    break
+  fi
+done
+
 # ------------------------------------------------------------------------------
 # Configuration
 # ------------------------------------------------------------------------------
-NAS_USER="${NAS_USER:-bryan}"
-NAS_HOST="${NAS_HOST:-192.168.1.225}"
+NAS_USER="${NAS_USER:-}"
+NAS_HOST="${NAS_HOST:-}"
 NAS_PORT="${NAS_PORT:-22}"
 NAS_PATH="${NAS_PATH:-/volume1/docker/stacks/lunaria}"
 
@@ -63,12 +80,16 @@ while [ $# -gt 0 ]; do
       NAS_HOST="${1#*=}"
       shift
       ;;
+    --port=*)
+      NAS_PORT="${1#*=}"
+      shift
+      ;;
     --path=*)
       NAS_PATH="${1#*=}"
       shift
       ;;
     -h|--help)
-      echo "Usage: $0 [--pull] [--tag=<tag>] [--with-env] [-i <key> | --identity=<key>] [--user=<user>] [--host=<host>] [--path=<path>]"
+      echo "Usage: $0 [--pull] [--tag=<tag>] [--with-env] [-i <key> | --identity=<key>] [--user=<user>] [--host=<host>] [--port=<port>] [--path=<path>]"
       exit 0
       ;;
     *)
@@ -78,12 +99,17 @@ while [ $# -gt 0 ]; do
   esac
 done
 
+if [ -z "${NAS_USER}" ] || [ -z "${NAS_HOST}" ]; then
+  echo "❌ Error: NAS_USER and NAS_HOST must be set." >&2
+  echo "   Set them in .env.deploy (gitignored), as environment variables, or pass --user=<user> --host=<host>." >&2
+  exit 1
+fi
+
 if ! [[ "$IMAGE_TAG" =~ ^[a-zA-Z0-9._-]+$ ]]; then
   echo "❌ Error: Invalid image tag '${IMAGE_TAG}'." >&2
   exit 1
 fi
 
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 printf -v REMOTE_NAS_PATH '%q' "$NAS_PATH"
 printf -v REMOTE_IMAGE_TAG '%q' "$IMAGE_TAG"
 
@@ -147,11 +173,11 @@ if [ "$PULL_MODE" = true ]; then
       exit 1
     fi
 
-    LUNARIA_IMAGE_TAG=${REMOTE_IMAGE_TAG} docker compose pull
-    LUNARIA_IMAGE_TAG=${REMOTE_IMAGE_TAG} docker compose up -d --remove-orphans
+    LUNARIA_IMAGE_TAG=${REMOTE_IMAGE_TAG} docker compose -f compose.yaml pull
+    LUNARIA_IMAGE_TAG=${REMOTE_IMAGE_TAG} docker compose -f compose.yaml up -d --remove-orphans
     echo ''
     echo '📊 Container Status:'
-    docker compose ps
+    docker compose -f compose.yaml ps
   "
 else
   echo "📦 Packaging and streaming Lunaria files to ${NAS_PATH}..."
@@ -166,6 +192,8 @@ else
     --exclude='*.log'
     --exclude='.env.local'
     --exclude='.env.*.local'
+    --exclude='.env.*'
+    --exclude='*.env'
   )
 
   if [ "$SYNC_ENV" = false ]; then
@@ -196,10 +224,10 @@ else
       exit 1
     fi
 
-    docker compose up -d --build --remove-orphans
+    docker compose -f docker-compose.yml up -d --build --remove-orphans
     echo ''
     echo '📊 Container Status:'
-    docker compose ps
+    docker compose -f docker-compose.yml ps
   "
 fi
 
