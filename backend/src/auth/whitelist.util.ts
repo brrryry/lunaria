@@ -1,7 +1,20 @@
 export interface WhitelistStatus {
   mode: 'production' | 'development';
+  enabled: boolean;
   configured: boolean;
   enforced: boolean;
+}
+
+/**
+ * Parses AUTH_WHITELIST_ENABLED (defaults to true so existing deployments stay
+ * fail-closed unless a self-hoster explicitly disables the whitelist).
+ */
+export function isWhitelistEnabled(rawFlag?: string | null): boolean {
+  const cleaned = (rawFlag || '').trim().toLowerCase();
+  if (cleaned === 'false' || cleaned === '0' || cleaned === 'no' || cleaned === 'off') {
+    return false;
+  }
+  return true;
 }
 
 /**
@@ -17,14 +30,19 @@ export function parseEmailWhitelist(rawWhitelist?: string | null): string[] {
 
 /**
  * Canonical email whitelist check matching Lunaria's security gate:
- * - Case-insensitive trimmed exact match when AUTH_WHITELIST_EMAILS is non-empty.
- * - When empty: fails closed (false) in production, fails open (true) in development.
+ * - When AUTH_WHITELIST_ENABLED=false (self-hosted open mode): permits any authenticated email.
+ * - Otherwise: case-insensitive trimmed exact match when AUTH_WHITELIST_EMAILS is non-empty;
+ *   when empty, fails closed (false) in production and fails open (true) in development.
  */
 export function isEmailWhitelisted(
   email: string,
   rawWhitelist?: string | null,
   isProduction: boolean = process.env.NODE_ENV === 'production',
+  whitelistEnabled: boolean = true,
 ): boolean {
+  if (!whitelistEnabled) {
+    return true;
+  }
   const whitelist = parseEmailWhitelist(rawWhitelist);
   if (whitelist.length === 0) {
     return !isProduction;
@@ -39,11 +57,13 @@ export function isEmailWhitelisted(
 export function getWhitelistStatus(
   rawWhitelist?: string | null,
   isProduction: boolean = process.env.NODE_ENV === 'production',
+  whitelistEnabled: boolean = true,
 ): WhitelistStatus {
   const configured = parseEmailWhitelist(rawWhitelist).length > 0;
   return {
     mode: isProduction ? 'production' : 'development',
+    enabled: whitelistEnabled,
     configured,
-    enforced: configured || isProduction,
+    enforced: whitelistEnabled && (configured || isProduction),
   };
 }

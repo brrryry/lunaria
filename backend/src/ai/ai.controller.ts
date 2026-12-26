@@ -8,13 +8,9 @@ import {
   HttpStatus,
 } from '@nestjs/common';
 import { Response, Request } from 'express';
-import { AiService, ChatMessage, StreamEvent } from './ai.service.js';
+import { AiService, StreamEvent } from './ai.service.js';
+import { ChatClassDto } from './ai.dto.js';
 import { CurrentUserId } from '../auth/auth.decorators.js';
-
-interface ChatDto {
-  message: string;
-  history?: ChatMessage[];
-}
 
 @Controller('ai')
 export class AiController {
@@ -28,7 +24,7 @@ export class AiController {
   @Post('chat')
   async chat(
     @CurrentUserId() userId: string,
-    @Body() body: ChatDto,
+    @Body() body: ChatClassDto,
     @Res() res: Response,
     @Req() req: Request,
   ) {

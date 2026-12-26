@@ -5,10 +5,15 @@ import {
   Patch,
   Delete,
   Param,
+  ParseUUIDPipe,
   Body,
   Query,
 } from '@nestjs/common';
 import { TransactionsService } from './transactions.service.js';
+import {
+  UpdateAccountDto,
+  UpdateTransactionCategoryClassDto,
+} from './transactions.dto.js';
 import { CurrentUserId } from '../auth/auth.decorators.js';
 
 @Controller('transactions')
@@ -31,14 +36,19 @@ export class TransactionsController {
     @Query('limit') limit?: string,
     @Query('offset') offset?: string,
   ) {
+    const parsedLimit = limit !== undefined ? parseInt(limit, 10) : 50;
+    const parsedOffset = offset !== undefined ? parseInt(offset, 10) : 0;
+    const safeLimit = Math.min(Math.max(Number.isFinite(parsedLimit) ? parsedLimit : 50, 1), 2000);
+    const safeOffset = Math.max(Number.isFinite(parsedOffset) ? parsedOffset : 0, 0);
+
     return this.transactionsService.getTransactions(userId, {
       accountId,
       startDate,
       endDate,
       category,
       search,
-      limit: limit ? parseInt(limit, 10) : 50,
-      offset: offset ? parseInt(offset, 10) : 0,
+      limit: safeLimit,
+      offset: safeOffset,
     });
   }
 
@@ -50,8 +60,8 @@ export class TransactionsController {
   @Patch('accounts/:id')
   async updateAccount(
     @CurrentUserId() userId: string,
-    @Param('id') id: string,
-    @Body() dto: { isHidden?: boolean; creditLimit?: number | null },
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateAccountDto,
   ) {
     return this.transactionsService.updateAccount(id, userId, dto);
   }
@@ -59,7 +69,7 @@ export class TransactionsController {
   @Delete('accounts/:id')
   async deleteAccount(
     @CurrentUserId() userId: string,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
   ) {
     return this.transactionsService.deleteAccount(id, userId);
   }
@@ -81,10 +91,12 @@ export class TransactionsController {
   @Patch(':id/category')
   async updateCategory(
     @CurrentUserId() userId: string,
-    @Param('id') id: string,
-    @Body()
-    dto: { category: string; subCategory?: string; applyToAllMerchant?: boolean },
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateTransactionCategoryClassDto,
   ) {
-    return this.transactionsService.updateCategory(id, userId, dto);
+    return this.transactionsService.updateCategory(id, userId, {
+      ...dto,
+      subCategory: dto.subCategory ?? undefined,
+    });
   }
 }

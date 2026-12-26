@@ -7,11 +7,13 @@ import {
   Param,
   Post,
   Query,
+  Req,
   Res,
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { Response } from 'express';
+import crypto from 'crypto';
+import { Request, Response } from 'express';
 import { AuthService } from './auth.service.js';
 import {
   AuthenticatedUser,
@@ -19,6 +21,15 @@ import {
   NoDevBypass,
   Public,
 } from './auth.decorators.js';
+
+const OAUTH_STATE_COOKIE = 'lunaria_oauth_state';
+const OAUTH_STATE_MAX_AGE_MS = 10 * 60 * 1000;
+
+function timingSafeStateEqual(a: string, b: string): boolean {
+  const digestA = crypto.createHash('sha256').update(a, 'utf8').digest();
+  const digestB = crypto.createHash('sha256').update(b, 'utf8').digest();
+  return crypto.timingSafeEqual(digestA, digestB);
+}
 
 @Controller('auth')
 export class AuthController {
@@ -31,6 +42,24 @@ export class AuthController {
   ) {
     this.frontendUrl =
       this.configService.get<string>('FRONTEND_URL') || 'http://localhost:3000';
+  }
+
+  private getOauthStateCookieOptions() {
+    return {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'lax' as const,
+      path: '/api/auth/google/callback',
+    };
+  }
+
+  private getSessionCookieOptions() {
+    return {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'lax' as const,
+      path: '/',
+    };
   }
 
   /**
@@ -52,12 +81,14 @@ export class AuthController {
 
   @Public()
   @Get('google')
-  googleAuth(
-    @Res() res: Response,
-    @Query('redirect_to') redirectTo?: string,
-  ) {
+  googleAuth(@Res() res: Response) {
     try {
-      const url = this.authService.generateGoogleAuthUrl(redirectTo);
+      const nonce = crypto.randomBytes(32).toString('hex');
+      res.cookie(OAUTH_STATE_COOKIE, nonce, {
+        ...this.getOauthStateCookieOptions(),
+        maxAge: OAUTH_STATE_MAX_AGE_MS,
+      });
+      const url = this.authService.generateGoogleAuthUrl(nonce);
       return res.redirect(url);
     } catch (err: any) {
       return res.status(400).json({
@@ -72,11 +103,25 @@ export class AuthController {
   async googleCallback(
     @Query('code') code: string,
     @Query('error') error: string,
-    @Query('state') _state: string,
+    @Query('state') state: string,
+    @Req() req: Request,
     @Res() res: Response,
   ) {
     const callbackUrl = this.sanitizeCallbackUrl();
     const separator = callbackUrl.includes('?') ? '&' : '?';
+
+    const storedState = req.cookies?.[OAUTH_STATE_COOKIE];
+    res.clearCookie(OAUTH_STATE_COOKIE, this.getOauthStateCookieOptions());
+
+    if (
+      typeof storedState !== 'string' ||
+      storedState.length === 0 ||
+      typeof state !== 'string' ||
+      state.length === 0 ||
+      !timingSafeStateEqual(storedState, state)
+    ) {
+      return res.redirect(`${callbackUrl}${separator}error=invalid_oauth_state`);
+    }
 
     if (error || !code) {
       const safeError = error === 'access_denied' ? 'access_denied' : 'oauth_error';
@@ -87,23 +132,15 @@ export class AuthController {
       const profile = await this.authService.exchangeGoogleCode(code);
 
       if (!this.authService.isEmailWhitelisted(profile.email)) {
-        return res.redirect(
-          `${callbackUrl}${separator}error=unauthorized_email&email=${encodeURIComponent(
-            profile.email,
-          )}`,
-        );
+        return res.redirect(`${callbackUrl}${separator}error=unauthorized_email`);
       }
 
       const user = await this.authService.upsertGoogleUser(profile);
       const token = this.authService.createJwtToken(user);
 
       // SEC-06: Set HttpOnly, Secure, SameSite=Lax cookie directly on server response.
-      const isProd = process.env.NODE_ENV === 'production';
       res.cookie('lunaria_token', token, {
-        httpOnly: true,
-        secure: isProd,
-        sameSite: 'lax',
-        path: '/',
+        ...this.getSessionCookieOptions(),
         maxAge: 7 * 24 * 60 * 60 * 1000,
       });
 
@@ -158,7 +195,7 @@ export class AuthController {
   @Public()
   @Post('logout')
   async logout(@Res({ passthrough: true }) res: Response) {
-    res.clearCookie('lunaria_token', { path: '/' });
+    res.clearCookie('lunaria_token', this.getSessionCookieOptions());
     return { success: true };
   }
 

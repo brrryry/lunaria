@@ -4,5 +4,6 @@ dist
 .git
 .turbo
 *.log
-.env.local
-.env.*.local
+.env
+.env.*
+!.env.example

@@ -6,7 +6,10 @@ import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
 import { DATABASE_TOKEN } from '../database/database.module.js';
 import { AuthenticatedUser, AuthMethod } from './auth.decorators.js';
-import { isEmailWhitelisted as checkEmailWhitelisted } from './whitelist.util.js';
+import {
+  isEmailWhitelisted as checkEmailWhitelisted,
+  isWhitelistEnabled,
+} from './whitelist.util.js';
 
 export interface JwtPayload {
   sub: string;
@@ -67,15 +70,23 @@ export class AuthService {
       avatarUrl: user.avatarUrl,
     };
     // SEC-07: Reduced from 30d to 7d to limit the damage window of a stolen token.
-    return jwt.sign(payload, this.jwtSecret, { expiresIn: '7d' });
+    return jwt.sign(payload, this.jwtSecret, { algorithm: 'HS256', expiresIn: '7d' });
   }
 
   isEmailWhitelisted(email: string): boolean {
     const rawWhitelist =
       this.configService.get<string>('AUTH_WHITELIST_EMAILS') || '';
+    const whitelistEnabled = isWhitelistEnabled(
+      this.configService.get<string>('AUTH_WHITELIST_ENABLED'),
+    );
     const isProd = process.env.NODE_ENV === 'production';
-    const allowed = checkEmailWhitelisted(email, rawWhitelist, isProd);
-    if (!allowed && isProd && !rawWhitelist.trim()) {
+    const allowed = checkEmailWhitelisted(
+      email,
+      rawWhitelist,
+      isProd,
+      whitelistEnabled,
+    );
+    if (!allowed && isProd && whitelistEnabled && !rawWhitelist.trim()) {
       this.logger.error(
         'CRITICAL: AUTH_WHITELIST_EMAILS is empty in production. Denying all login attempts to prevent unauthorized public access.',
       );
@@ -85,7 +96,7 @@ export class AuthService {
 
   verifyToken(token: string): JwtPayload {
     try {
-      return jwt.verify(token, this.jwtSecret) as JwtPayload;
+      return jwt.verify(token, this.jwtSecret, { algorithms: ['HS256'] }) as JwtPayload;
     } catch {
       throw new UnauthorizedException('Invalid or expired authentication token');
     }
@@ -249,6 +260,9 @@ export class AuthService {
     }
 
     const userInfo = await userInfoRes.json();
+    if (userInfo.verified_email !== true) {
+      throw new UnauthorizedException('Google email is not verified');
+    }
     return {
       googleId: userInfo.id,
       email: userInfo.email,
@@ -300,12 +314,12 @@ export class AuthService {
         ''
       ).trim();
 
-      if (agentKey.length >= 8) {
-        const bearerCandidate =
-          authHeader && authHeader.startsWith('Bearer ')
-            ? authHeader.substring(7).trim()
-            : '';
-        const keyCandidate = (apiKeyHeader || bearerCandidate).trim();
+      const isPlaceholderAgentKey =
+        agentKey === 'your_openclaw_agent_api_key_here' ||
+        agentKey.startsWith('your_');
+
+      if (agentKey.length >= 16 && !isPlaceholderAgentKey) {
+        const keyCandidate = (apiKeyHeader || '').trim();
 
         if (keyCandidate && timingSafeSecretEqual(keyCandidate, agentKey)) {
           const targetEmail = (

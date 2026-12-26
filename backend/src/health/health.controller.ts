@@ -10,7 +10,10 @@ import { sql } from 'drizzle-orm';
 import { LunariaDb } from '@lunaria/db';
 import { DATABASE_TOKEN } from '../database/database.module.js';
 import { Public } from '../auth/auth.decorators.js';
-import { getWhitelistStatus } from '../auth/whitelist.util.js';
+import {
+  getWhitelistStatus,
+  isWhitelistEnabled,
+} from '../auth/whitelist.util.js';
 
 @Controller('health')
 export class HealthController {
@@ -26,8 +29,15 @@ export class HealthController {
   async checkHealth() {
     const rawWhitelist =
       this.configService.get<string>('AUTH_WHITELIST_EMAILS') || '';
+    const whitelistEnabled = isWhitelistEnabled(
+      this.configService.get<string>('AUTH_WHITELIST_ENABLED'),
+    );
     const isProd = process.env.NODE_ENV === 'production';
-    const authWhitelist = getWhitelistStatus(rawWhitelist, isProd);
+    const authWhitelist = getWhitelistStatus(
+      rawWhitelist,
+      isProd,
+      whitelistEnabled,
+    );
 
     let dbUp = false;
     try {

@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Post, Put } from '@nestjs/common';
-import type { WidgetConfig } from '@lunaria/types';
 import { WidgetsService } from './widgets.service.js';
+import { SaveWidgetsLayoutDto } from './widgets.dto.js';
 import { CurrentUserId } from '../auth/auth.decorators.js';
 
 @Controller('widgets')
@@ -15,7 +15,7 @@ export class WidgetsController {
   @Put()
   async saveLayout(
     @CurrentUserId() userId: string,
-    @Body() body: { widgets: WidgetConfig[] },
+    @Body() body: SaveWidgetsLayoutDto,
   ) {
     return this.widgetsService.saveLayout(userId, body.widgets || []);
   }

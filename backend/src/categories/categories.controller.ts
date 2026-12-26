@@ -6,10 +6,11 @@ import {
   Patch,
   Delete,
   Param,
+  ParseUUIDPipe,
   Query,
 } from '@nestjs/common';
 import { CategoriesService } from './categories.service.js';
-import type { CreateCategoryDto, UpdateCategoryDto } from '@lunaria/types';
+import { CreateCategoryClassDto, UpdateCategoryClassDto } from './categories.dto.js';
 import { CurrentUserId } from '../auth/auth.decorators.js';
 
 @Controller('categories')
@@ -29,7 +30,7 @@ export class CategoriesController {
   @Post()
   async createCategory(
     @CurrentUserId() userId: string,
-    @Body() dto: CreateCategoryDto,
+    @Body() dto: CreateCategoryClassDto,
   ) {
     return this.categoriesService.createCategory(userId, dto);
   }
@@ -37,8 +38,8 @@ export class CategoriesController {
   @Patch(':id')
   async updateCategory(
     @CurrentUserId() userId: string,
-    @Param('id') id: string,
-    @Body() dto: UpdateCategoryDto,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateCategoryClassDto,
   ) {
     return this.categoriesService.updateCategory(userId, id, dto);
   }
@@ -46,7 +47,7 @@ export class CategoriesController {
   @Delete(':id')
   async deleteCategory(
     @CurrentUserId() userId: string,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Query('reassignTo') reassignTo?: string,
   ) {
     return this.categoriesService.deleteCategory(userId, id, reassignTo);
@@ -60,7 +61,7 @@ export class CategoriesController {
   @Post(':id/restore')
   async restoreSingleCategory(
     @CurrentUserId() userId: string,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
   ) {
     return this.categoriesService.restoreSingleCategory(userId, id);
   }
@@ -73,7 +74,7 @@ export class CategoriesController {
   @Delete('rules/:ruleId')
   async deleteCategoryRule(
     @CurrentUserId() userId: string,
-    @Param('ruleId') ruleId: string,
+    @Param('ruleId', ParseUUIDPipe) ruleId: string,
   ) {
     return this.categoriesService.deleteCategoryRule(userId, ruleId);
   }

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   isEmailWhitelisted,
+  isWhitelistEnabled,
   parseEmailWhitelist,
   getWhitelistStatus,
 } from '../backend/src/auth/whitelist.util';
@@ -115,19 +116,36 @@ describe('Unified Authentication, Whitelist & Health', () => {
     it('reports non-sensitive whitelist posture for /api/health', () => {
       expect(getWhitelistStatus('', false)).toEqual({
         mode: 'development',
+        enabled: true,
         configured: false,
         enforced: false,
       });
       expect(getWhitelistStatus('', true)).toEqual({
         mode: 'production',
+        enabled: true,
         configured: false,
         enforced: true,
       });
       expect(getWhitelistStatus('a@b.com', false)).toEqual({
         mode: 'development',
+        enabled: true,
         configured: true,
         enforced: true,
       });
+      expect(getWhitelistStatus('', true, false)).toEqual({
+        mode: 'production',
+        enabled: false,
+        configured: false,
+        enforced: false,
+      });
+    });
+
+    it('permits any authenticated email in production when AUTH_WHITELIST_ENABLED=false (self-hosted mode)', () => {
+      expect(isWhitelistEnabled(undefined)).toBe(true);
+      expect(isWhitelistEnabled('true')).toBe(true);
+      expect(isWhitelistEnabled('false')).toBe(false);
+      expect(isEmailWhitelisted('selfhost@gmail.com', '', true, false)).toBe(true);
+      expect(isEmailWhitelisted('selfhost@gmail.com', 'only-admin@example.com', true, false)).toBe(true);
     });
   });
 
@@ -311,6 +329,7 @@ describe('Unified Authentication, Whitelist & Health', () => {
       expect(res.checks.database).toBe('up');
       expect(res.checks.authWhitelist).toEqual({
         mode: 'development',
+        enabled: true,
         configured: true,
         enforced: true,
       });

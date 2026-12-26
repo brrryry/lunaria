@@ -10,6 +10,7 @@ import {
 } from '@nestjs/common';
 import { TransactionsService } from '../transactions/transactions.service.js';
 import { BudgetService } from '../budget/budget.service.js';
+import { AgentCategorizeDto, AgentSetBudgetDto } from './agent.dto.js';
 import { DATABASE_TOKEN } from '../database/database.module.js';
 import { LunariaDb, accounts } from '@lunaria/db';
 import { eq, and } from 'drizzle-orm';
@@ -239,13 +240,7 @@ export class AgentController {
   @Post('categorize')
   async categorize(
     @CurrentUserId() userId: string,
-    @Body()
-    body: {
-      transactionId: string;
-      category: string;
-      subCategory?: string;
-      applyToMerchant?: boolean;
-    },
+    @Body() body: AgentCategorizeDto,
   ) {
     if (!body?.transactionId || !body?.category) {
       throw new HttpException(
@@ -277,15 +272,7 @@ export class AgentController {
   @Post('budget')
   async setBudget(
     @CurrentUserId() userId: string,
-    @Body()
-    body: {
-      month: string;
-      entries?: Array<{ category: string; amount: number; type?: 'income' | 'expense' }>;
-      category?: string;
-      amount?: number;
-      type?: 'income' | 'expense';
-      adjustFuture?: boolean;
-    },
+    @Body() body: AgentSetBudgetDto,
   ) {
     if (!body?.month) {
       throw new HttpException(
