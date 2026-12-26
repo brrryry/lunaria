@@ -107,10 +107,26 @@ describe('PushService SSRF protection', () => {
     },
   );
 
+  it('registerSubscription accepts mixed-case valid hostname', async () => {
+    const endpoint = 'https://FCM.GOOGLEAPIS.COM/fcm/send/abc123';
+    const { service, inserted } = createPushService();
+    const result = await service.registerSubscription('user-1', {
+      platform: 'web',
+      token: endpoint,
+      endpoint,
+      keys: { p256dh: VALID_P256DH, auth: VALID_AUTH },
+    });
+
+    expect(new URL(result.endpoint).href).toBe(new URL(endpoint).href);
+    expect(inserted).toHaveLength(1);
+  });
+
   const disallowedEndpoints = [
     'http://fcm.googleapis.com/fcm/send/abc123',
     'https://127.0.0.1/fcm/send/abc123',
     'https://192.168.1.10/hook',
+    'https://10.0.0.1/hook',
+    'https://169.254.169.254/latest/meta-data/',
     'https://[::1]/hook',
     'https://localhost/hook',
     'https://lunaria-backend:3001/api/health',
@@ -118,10 +134,16 @@ describe('PushService SSRF protection', () => {
     'https://router.lan/hook',
     'https://fcm.googleapis.com.evil.com/fcm/send/abc123',
     'https://evil-fcm.googleapis.com/fcm/send/abc123',
+    'https://fcm.googleapis.com./fcm/send/abc123',
+    ' https://fcm.googleapis.com/fcm/send/abc123 ',
     'https://.push.services.mozilla.com/wpush/v2/abc123',
+    'https://push.services.mozilla.com/wpush/v2/abc',
+    'https://push.apple.com/Qabc',
+    'https://notify.windows.com/w/?token=abc',
     'https://fcm.googleapis.com:8443/fcm/send/abc123',
     'https://user:pass@fcm.googleapis.com/fcm/send/abc123',
     'https://user@fcm.googleapis.com/fcm/send/abc123',
+    'ftp://fcm.googleapis.com/fcm/send/abc',
     'not-a-url',
   ];
 
@@ -161,6 +183,56 @@ describe('PushService SSRF protection', () => {
         token: endpoint,
         endpoint,
         keys: { p256dh: VALID_P256DH, auth: '' },
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    expect(inserted).toHaveLength(0);
+  });
+
+  it('registerSubscription rejects oversized subscription keys', async () => {
+    const { service, inserted } = createPushService();
+    const endpoint = 'https://fcm.googleapis.com/fcm/send/abc123';
+
+    await expect(
+      service.registerSubscription('user-1', {
+        platform: 'web',
+        token: endpoint,
+        endpoint,
+        keys: { p256dh: 'A'.repeat(257), auth: VALID_AUTH },
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    await expect(
+      service.registerSubscription('user-1', {
+        platform: 'web',
+        token: endpoint,
+        endpoint,
+        keys: { p256dh: VALID_P256DH, auth: 'A'.repeat(129) },
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    expect(inserted).toHaveLength(0);
+  });
+
+  it('registerSubscription rejects non-string subscription keys', async () => {
+    const { service, inserted } = createPushService();
+    const endpoint = 'https://fcm.googleapis.com/fcm/send/abc123';
+
+    await expect(
+      service.registerSubscription('user-1', {
+        platform: 'web',
+        token: endpoint,
+        endpoint,
+        keys: { p256dh: 123 as any, auth: VALID_AUTH },
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    await expect(
+      service.registerSubscription('user-1', {
+        platform: 'web',
+        token: endpoint,
+        endpoint,
+        keys: { p256dh: VALID_P256DH, auth: 123 as any },
       }),
     ).rejects.toBeInstanceOf(BadRequestException);
 
@@ -265,13 +337,19 @@ describe('Service Worker notificationclick origin safety', () => {
 
   it.each([
     ['/budget', `${ORIGIN}/budget`],
+    ['/transactions?month=2026-10#row-1', `${ORIGIN}/transactions?month=2026-10#row-1`],
     [`${ORIGIN}/transactions?tab=all`, `${ORIGIN}/transactions?tab=all`],
     [undefined, `${ORIGIN}/`],
     ['https://evil.example/phish', `${ORIGIN}/`],
     ['//evil.example/phish', `${ORIGIN}/`],
+    ['https://app.lunaria.money\\@evil.example', `${ORIGIN}/`],
+    ['\\\\evil.example/phish', `${ORIGIN}/`],
+    ['https://evil.example\\@app.lunaria.money', `${ORIGIN}/`],
     ['javascript:alert(1)', `${ORIGIN}/`],
+    ['vbscript:msgbox(1)', `${ORIGIN}/`],
     ['data:text/html,<script>alert(1)</script>', `${ORIGIN}/`],
     ['http://app.lunaria.money/budget', `${ORIGIN}/`],
+    ['http://app.lunaria.money:8443/budget', `${ORIGIN}/`],
   ])(
     'navigates existing client safely for url=%s -> %s',
     async (inputUrl, expectedUrl) => {
