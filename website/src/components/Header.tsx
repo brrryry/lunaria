@@ -19,9 +19,12 @@ import {
   Menu,
   Sun,
   Moon,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import { User } from '@lunaria/types';
 import { useTheme } from '@/context/ThemeContext';
+import { usePreferences } from '@/context/PreferencesContext';
 
 import { API_BASE } from '@/lib/api';
 
@@ -54,6 +57,7 @@ export const Header: React.FC<HeaderProps> = ({
   const dropdownRef = useRef<HTMLDivElement>(null);
   const notificationsRef = useRef<HTMLDivElement>(null);
   const { resolvedTheme, toggleTheme } = useTheme();
+  const { preferences, togglePrivacyMode } = usePreferences();
 
   const getHeaders = () => {
     const token =
@@ -122,7 +126,7 @@ export const Header: React.FC<HeaderProps> = ({
       isDb?: boolean;
     }> = [];
 
-    // Include backend stored notifications
+    // Include backend stored alerts (real notifications only — no synthetic filler)
     for (const dbItem of dbNotifications) {
       items.push({
         id: dbItem.id,
@@ -137,74 +141,20 @@ export const Header: React.FC<HeaderProps> = ({
       });
     }
 
-    // 1. Account sync status
-    if (accounts.length > 0) {
-      const activeCount = accounts.filter((a) => !a.isHidden).length;
-      items.push({
-        id: 'acc-sync-live',
-        title: 'Bank Accounts Synced',
-        message: `${activeCount} accounts active and synced with live Plaid balance feeds.`,
-        time: 'Today',
-        type: 'sync',
-        tab: 'accounts',
-      });
-    } else {
+    // Show onboarding action only when the user has not linked any accounts yet
+    if (accounts.length === 0) {
       items.push({
         id: 'welcome-connect',
         title: 'Connect Your Bank',
         message: 'Link your accounts with Plaid to unlock live net worth and automated tracking.',
-        time: 'Action Required',
+        time: 'Setup',
         type: 'info',
         action: onOpenPlaid,
       });
     }
 
-    // 2. Income notification (recent negative amount in Plaid)
-    const incomeTx = transactions.find((t) => Number(t.amount) < 0);
-    if (incomeTx) {
-      items.push({
-        id: `income-${incomeTx.id}`,
-        title: 'Income Received',
-        message: `+$${Math.abs(Number(incomeTx.amount)).toFixed(2)} from ${
-          incomeTx.merchantName || incomeTx.name
-        }`,
-        time: incomeTx.date || 'Recent',
-        type: 'income',
-        tab: 'transactions',
-      });
-    }
-
-    // 3. Significant/large expense notification
-    const largeExpense = transactions
-      .filter((t) => Number(t.amount) > 100)
-      .sort((a, b) => Number(b.amount) - Number(a.amount))[0];
-    if (largeExpense) {
-      items.push({
-        id: `expense-${largeExpense.id}`,
-        title: 'Large Expense Tracked',
-        message: `$${Number(largeExpense.amount).toFixed(2)} at ${
-          largeExpense.merchantName || largeExpense.name
-        }`,
-        time: largeExpense.date || 'Recent',
-        type: 'expense',
-        tab: 'transactions',
-      });
-    }
-
-    // 4. Net worth & portfolio trajectory
-    if (accounts.length > 0) {
-      items.push({
-        id: 'nw-recalculated',
-        title: 'Financial Summary Ready',
-        message: 'Historical net worth curves and portfolio snapshots are up to date.',
-        time: 'Today',
-        type: 'summary',
-        tab: 'dashboard',
-      });
-    }
-
     return items;
-  }, [dbNotifications, accounts, transactions, onOpenPlaid]);
+  }, [dbNotifications, accounts.length, onOpenPlaid]);
 
   // Filter out any dismissed notifications
   const activeNotifications = useMemo(() => {
@@ -407,7 +357,7 @@ export const Header: React.FC<HeaderProps> = ({
       {/* Action Buttons */}
       <div className="flex items-center gap-2 sm:gap-3">
         {/* AI Copilot Button */}
-        {onOpenCopilot && (
+        {onOpenCopilot && preferences.showCopilot !== false && (
           <button
             type="button"
             onClick={onOpenCopilot}
@@ -422,6 +372,29 @@ export const Header: React.FC<HeaderProps> = ({
             </span>
           </button>
         )}
+
+        {/* Privacy Mode Toggle */}
+        <button
+          type="button"
+          onClick={togglePrivacyMode}
+          aria-label={preferences.privacyMode ? 'Show balances' : 'Hide balances'}
+          title={
+            preferences.privacyMode
+              ? 'Show balances (Shift+P)'
+              : 'Hide balances (Shift+P)'
+          }
+          className={`w-9 h-9 rounded-xl flex items-center justify-center border transition-all cursor-pointer focus:outline-none ${
+            preferences.privacyMode
+              ? 'bg-indigo-600 text-white border-indigo-600'
+              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/60 border-slate-200 dark:border-slate-800'
+          }`}
+        >
+          {preferences.privacyMode ? (
+            <EyeOff className="w-4 h-4" />
+          ) : (
+            <Eye className="w-4 h-4" />
+          )}
+        </button>
 
         {/* Theme Toggle Button */}
         <button
@@ -465,7 +438,7 @@ export const Header: React.FC<HeaderProps> = ({
                 <div className="flex items-center gap-2">
                   <span className="text-xs font-bold text-slate-900 dark:text-white">Notifications</span>
                   {unreadCount > 0 ? (
-                    <span className="px-1.5 py-0.2 rounded-full bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 text-[10px] font-semibold">
+                    <span className="px-1.5 py-0.5 rounded-full bg-indigo-500/10 text-indigo-500 dark:text-indigo-400 border border-indigo-500/20 text-[10px] font-semibold">
                       {unreadCount} new
                     </span>
                   ) : (
@@ -540,7 +513,7 @@ export const Header: React.FC<HeaderProps> = ({
                             type="button"
                             onClick={(e) => dismissNotification(item.id, e)}
                             title="Remove notification"
-                            className="opacity-0 group-hover:opacity-100 p-1 text-slate-400 hover:text-rose-500 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition-all"
+                            className="opacity-70 sm:opacity-0 sm:group-hover:opacity-100 p-1 text-slate-400 hover:text-rose-500 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition-all"
                           >
                             <X className="w-3.5 h-3.5" />
                           </button>

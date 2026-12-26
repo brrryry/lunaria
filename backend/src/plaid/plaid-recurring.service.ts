@@ -23,6 +23,7 @@ import {
   UpsertRecurringOverrideDto,
 } from '@lunaria/types';
 import { DATABASE_TOKEN } from '../database/database.module.js';
+import { loadUserPreferences } from '../common/user-preferences.util.js';
 import { EncryptionService } from '../common/encryption.service.js';
 import { PlaidClientService } from './plaid-client.service.js';
 import {
@@ -197,6 +198,12 @@ export class PlaidRecurringService {
   ): Promise<RecurringTransactionsResponse> {
     await this.ensureRecurringTables();
     const now = new Date();
+    const prefs = await loadUserPreferences(this.db, userId);
+    const priceHikeThreshold = Math.min(
+      50,
+      Math.max(1, Number(prefs.recurringPriceHikeThreshold) || 5),
+    );
+    const hideCanceled = Boolean(prefs.hidePossiblyCanceledRecurring);
 
     // 1. Fetch user exclusions & overrides
     const [exclusions, overrides, userAccounts, items, cachedRows] = await Promise.all([
@@ -321,7 +328,7 @@ export class PlaidRecurringService {
               ? Math.round(((lastAmt - avgAmt) / avgAmt) * 1000) / 10
               : null;
           const priceChangePercent =
-            priceDiffPct !== null && Math.abs(priceDiffPct) >= 5
+            priceDiffPct !== null && Math.abs(priceDiffPct) >= priceHikeThreshold
               ? priceDiffPct
               : null;
 
@@ -615,7 +622,7 @@ export class PlaidRecurringService {
     for (const item of finalInflows) {
       if (item.isDismissed) {
         dismissedItems.push(item);
-      } else {
+      } else if (!hideCanceled || !item.isPossiblyCanceled) {
         activeInflows.push(item);
       }
     }
@@ -623,7 +630,7 @@ export class PlaidRecurringService {
     for (const item of finalOutflows) {
       if (item.isDismissed) {
         dismissedItems.push(item);
-      } else {
+      } else if (!hideCanceled || !item.isPossiblyCanceled) {
         activeOutflows.push(item);
       }
     }

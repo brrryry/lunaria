@@ -5,6 +5,7 @@ import {
   Logger,
   NotFoundException,
   Param,
+  Patch,
   Post,
   Query,
   Req,
@@ -15,6 +16,7 @@ import { ConfigService } from '@nestjs/config';
 import crypto from 'crypto';
 import { Request, Response } from 'express';
 import { AuthService } from './auth.service.js';
+import { UpdateUserPreferencesDto } from './preferences.dto.js';
 import {
   AuthenticatedUser,
   CurrentUser,
@@ -167,6 +169,36 @@ export class AuthController {
       user: this.toPublicProfile(user),
       authenticated: true,
     };
+  }
+
+  @NoDevBypass()
+  @Get('preferences')
+  getPreferences(@CurrentUser() user: AuthenticatedUser) {
+    return this.authService.getUserPreferences(user.id);
+  }
+
+  @NoDevBypass()
+  @Patch('preferences')
+  updatePreferences(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: UpdateUserPreferencesDto,
+  ) {
+    return this.authService.updateUserPreferences(user.id, dto);
+  }
+
+  @NoDevBypass()
+  @Get('export')
+  async exportData(
+    @CurrentUser() user: AuthenticatedUser,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const payload = await this.authService.exportUserData(user.id);
+    const stamp = new Date().toISOString().slice(0, 10);
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="lunaria-backup-${stamp}.json"`,
+    );
+    return payload;
   }
 
   @Public()

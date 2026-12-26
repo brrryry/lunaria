@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import './globals.css';
 import { ThemeProvider } from '@/context/ThemeContext';
+import { PreferencesProvider } from '@/context/PreferencesContext';
 import { PwaManager } from '@/components/PwaManager';
 
 export const metadata: Metadata = {
@@ -47,9 +48,16 @@ const themeInitScript = `
       document.documentElement.style.colorScheme = theme;
 
       var savedGradient = localStorage.getItem('lunaria_gradient_theme');
-      var validGradients = ['lunaria', 'aurora', 'sunset', 'sapphire', 'neon', 'monochrome'];
+      var validGradients = ['lunaria', 'aurora', 'sapphire', 'monochrome'];
       var gradient = validGradients.indexOf(savedGradient) !== -1 ? savedGradient : 'lunaria';
       document.documentElement.dataset.gradient = gradient;
+
+      var savedPrefs = localStorage.getItem('lunaria_user_preferences');
+      if (savedPrefs) {
+        var parsedPrefs = JSON.parse(savedPrefs);
+        document.documentElement.dataset.privacy = parsedPrefs.privacyMode ? 'true' : 'false';
+        document.documentElement.dataset.density = parsedPrefs.density || 'comfortable';
+      }
     } catch (e) {}
   })();
 `;
@@ -66,13 +74,15 @@ export default function RootLayout({
       </head>
       <body className="min-h-[100dvh] w-full max-w-full overflow-x-hidden bg-slate-50 dark:bg-[#08090d] text-slate-900 dark:text-slate-100 antialiased selection:bg-purple-500/20 selection:text-purple-700 dark:selection:bg-purple-500/30 dark:selection:text-purple-200 transition-colors duration-150">
         <ThemeProvider>
-          <div className="flex min-h-[100dvh] w-full max-w-full min-w-0 overflow-x-hidden">
-            {/* Main Content Area */}
-            <div className="flex-1 flex flex-col w-full max-w-full min-w-0 overflow-x-hidden">
-              {children}
+          <PreferencesProvider>
+            <div className="flex min-h-[100dvh] w-full max-w-full min-w-0 overflow-x-hidden">
+              {/* Main Content Area */}
+              <div className="flex-1 flex flex-col w-full max-w-full min-w-0 overflow-x-hidden">
+                {children}
+              </div>
             </div>
-          </div>
-          <PwaManager />
+            <PwaManager />
+          </PreferencesProvider>
         </ThemeProvider>
       </body>
     </html>

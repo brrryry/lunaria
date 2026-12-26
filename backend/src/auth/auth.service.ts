@@ -1,11 +1,29 @@
-import { Inject, Injectable, Logger, UnauthorizedException } from '@nestjs/common';
+import { Inject, Injectable, Logger, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { LunariaDb, users, UserRow } from '@lunaria/db';
-import { eq, or } from 'drizzle-orm';
+import {
+  LunariaDb,
+  accounts,
+  categories,
+  categoryBudgets,
+  categoryRules,
+  manualRecurringStreams,
+  recurringStreamOverrides,
+  transactionRules,
+  transactions,
+  users,
+  UserRow,
+} from '@lunaria/db';
+import { desc, eq, or } from 'drizzle-orm';
 import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
+import { UserPreferences } from '@lunaria/types';
 import { DATABASE_TOKEN } from '../database/database.module.js';
 import { AuthenticatedUser, AuthMethod } from './auth.decorators.js';
+import {
+  ensureUserPreferencesColumn,
+  loadUserPreferences,
+  normalizeUserPreferences,
+} from '../common/user-preferences.util.js';
 import {
   isEmailWhitelisted as checkEmailWhitelisted,
   isWhitelistEnabled,
@@ -427,5 +445,132 @@ export class AuthService {
       .limit(1);
 
     return res[0] || null;
+  }
+
+  async getUserPreferences(userId: string): Promise<UserPreferences> {
+    return loadUserPreferences(this.db, userId);
+  }
+
+  async updateUserPreferences(
+    userId: string,
+    patch: Partial<UserPreferences>,
+  ): Promise<UserPreferences> {
+    await ensureUserPreferencesColumn(this.db);
+    const existing = await this.getUser(userId);
+    if (!existing) {
+      throw new NotFoundException('User not found');
+    }
+
+    const current = normalizeUserPreferences(
+      existing.preferences,
+      existing.currency,
+    );
+    const merged: UserPreferences = {
+      ...current,
+      ...patch,
+    };
+
+    await this.db
+      .update(users)
+      .set({
+        preferences: merged as any,
+        ...(patch.currency ? { currency: patch.currency } : {}),
+        updatedAt: new Date(),
+      })
+      .where(eq(users.id, userId));
+
+    return merged;
+  }
+
+  /**
+   * Exports all user-owned financial records as a portable JSON backup.
+   * Never includes encrypted Plaid access tokens or auth secrets.
+   */
+  async exportUserData(userId: string) {
+    const user = await this.getUser(userId);
+    if (!user) {
+      throw new NotFoundException('User not found');
+    }
+
+    const [
+      userAccounts,
+      userTransactions,
+      userBudgets,
+      userCategories,
+      userCategoryRules,
+      userManualRecurring,
+      userRecurringOverrides,
+      userTxRules,
+    ] = await Promise.all([
+      this.db
+        .select({
+          id: accounts.id,
+          name: accounts.name,
+          officialName: accounts.officialName,
+          mask: accounts.mask,
+          type: accounts.type,
+          subtype: accounts.subtype,
+          currentBalance: accounts.currentBalance,
+          availableBalance: accounts.availableBalance,
+          creditLimit: accounts.creditLimit,
+          isoCurrencyCode: accounts.isoCurrencyCode,
+          institutionName: accounts.institutionName,
+          isHidden: accounts.isHidden,
+          lastSyncedAt: accounts.lastSyncedAt,
+        })
+        .from(accounts)
+        .where(eq(accounts.userId, userId)),
+      this.db
+        .select()
+        .from(transactions)
+        .where(eq(transactions.userId, userId))
+        .orderBy(desc(transactions.date)),
+      this.db
+        .select()
+        .from(categoryBudgets)
+        .where(eq(categoryBudgets.userId, userId)),
+      this.db
+        .select()
+        .from(categories)
+        .where(eq(categories.userId, userId)),
+      this.db
+        .select()
+        .from(categoryRules)
+        .where(eq(categoryRules.userId, userId)),
+      this.db
+        .select()
+        .from(manualRecurringStreams)
+        .where(eq(manualRecurringStreams.userId, userId)),
+      this.db
+        .select()
+        .from(recurringStreamOverrides)
+        .where(eq(recurringStreamOverrides.userId, userId))
+        .catch(() => []),
+      this.db
+        .select()
+        .from(transactionRules)
+        .where(eq(transactionRules.userId, userId))
+        .catch(() => []),
+    ]);
+
+    return {
+      exportedAt: new Date().toISOString(),
+      version: 1,
+      profile: {
+        id: user.id,
+        email: user.email,
+        fullName: user.fullName,
+        currency: user.currency,
+        preferences: normalizeUserPreferences(user.preferences, user.currency),
+      },
+      accounts: userAccounts,
+      transactions: userTransactions,
+      categoryBudgets: userBudgets,
+      categories: userCategories,
+      categoryRules: userCategoryRules,
+      transactionRules: userTxRules,
+      manualRecurringStreams: userManualRecurring,
+      recurringStreamOverrides: userRecurringOverrides,
+    };
   }
 }

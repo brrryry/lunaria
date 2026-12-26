@@ -144,13 +144,10 @@ export const AppearanceSettings: React.FC = () => {
             </div>
             <div>
               <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                <span>Accent Color Gradients</span>
-                <span className="text-[10px] font-semibold uppercase px-2 py-0.5 rounded-full bg-purple-500/10 text-purple-600 dark:text-purple-300 border border-purple-500/20">
-                  Dynamic UI
-                </span>
+                <span>Accent Color</span>
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Personalize Lunaria&apos;s brand accents, interactive buttons, graphs, and glows
+                Choose a subtle accent palette for buttons and highlights
               </p>
             </div>
           </div>
@@ -176,8 +173,8 @@ export const AppearanceSettings: React.FC = () => {
           </div>
         </div>
 
-        {/* Responsive Grid of Gradient Theme Cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        {/* Responsive Grid of Minimalist Theme Cards */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
           {gradientPresets.map((preset) => {
             const isSelected = gradientTheme === preset.id;
             return (
@@ -240,8 +237,8 @@ export const AppearanceSettings: React.FC = () => {
         <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="space-y-1">
             <div className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-2">
-              <span>Theme & Scheme Live Preview</span>
-              <span className="w-2 h-2 rounded-full bg-[var(--gradient-accent)] animate-pulse" />
+              <span>Live Preview</span>
+              <span className="w-2 h-2 rounded-full bg-[var(--gradient-accent)]" />
             </div>
             <p className="text-[11px] text-slate-500 dark:text-slate-400">
               Real-time preview of your selected theme on logo tints, primary buttons, secondary highlights, badges, and glows.
@@ -279,21 +276,147 @@ export const AppearanceSettings: React.FC = () => {
               <span>Highlight</span>
             </button>
 
-            {/* Gradient Accent Button */}
-            <button
-              type="button"
-              className="btn-gradient-brand px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
-            >
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>Gradient</span>
-            </button>
-
             {/* Dynamic Badge */}
             <span className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-purple-500/10 text-purple-600 dark:text-purple-300 border border-purple-500/25">
               Live Badge
             </span>
           </div>
         </div>
+      </div>
+
+      {/* Display & Interface Preferences */}
+      <DisplayPreferencesCard />
+    </div>
+  );
+};
+
+import { usePreferences } from '@/context/PreferencesContext';
+import type { AppTabId } from '@lunaria/types';
+
+const DisplayPreferencesCard: React.FC = () => {
+  const { preferences, updatePreferences } = usePreferences();
+
+  return (
+    <div className="glass-panel rounded-2xl p-6 space-y-4">
+      <div>
+        <h3 className="text-base font-bold text-slate-900 dark:text-white">
+          Display &amp; Layout Preferences
+        </h3>
+        <p className="text-xs text-slate-500 dark:text-slate-400">
+          Customize formatting, row density, landing page, and privacy controls
+        </p>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 space-y-1.5">
+          <label className="text-xs font-semibold text-slate-900 dark:text-white block">
+            Display Currency
+          </label>
+          <select
+            value={preferences.currency}
+            onChange={(e) => updatePreferences({ currency: e.target.value })}
+            className="w-full bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 dark:text-white cursor-pointer"
+          >
+            <option value="USD">USD ($)</option>
+            <option value="CAD">CAD (CA$)</option>
+            <option value="EUR">EUR (€)</option>
+            <option value="GBP">GBP (£)</option>
+            <option value="AUD">AUD (A$)</option>
+            <option value="JPY">JPY (¥)</option>
+          </select>
+        </div>
+
+        <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 space-y-1.5">
+          <label className="text-xs font-semibold text-slate-900 dark:text-white block">
+            Default Landing Tab
+          </label>
+          <select
+            value={preferences.defaultTab}
+            onChange={(e) =>
+              updatePreferences({ defaultTab: e.target.value as AppTabId })
+            }
+            className="w-full bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 dark:text-white cursor-pointer"
+          >
+            <option value="dashboard">Dashboard</option>
+            <option value="budget">Monthly Budget</option>
+            <option value="transactions">Transactions</option>
+            <option value="recurring">Recurring</option>
+            <option value="cashflow">Cash Flow</option>
+            <option value="investments">Investments</option>
+            <option value="accounts">Accounts</option>
+          </select>
+        </div>
+
+        <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 space-y-1.5">
+          <label className="text-xs font-semibold text-slate-900 dark:text-white block">
+            Row Density
+          </label>
+          <select
+            value={preferences.density}
+            onChange={(e) =>
+              updatePreferences({
+                density: e.target.value as 'comfortable' | 'compact',
+              })
+            }
+            className="w-full bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 dark:text-white cursor-pointer"
+          >
+            <option value="comfortable">Comfortable</option>
+            <option value="compact">Compact</option>
+          </select>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <label className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 cursor-pointer">
+          <div>
+            <div className="text-xs font-semibold text-slate-900 dark:text-white">
+              Hide Cents
+            </div>
+            <div className="text-[11px] text-slate-500 dark:text-slate-400">
+              Round whole dollar readouts
+            </div>
+          </div>
+          <input
+            type="checkbox"
+            checked={Boolean(preferences.hideCents)}
+            onChange={(e) => updatePreferences({ hideCents: e.target.checked })}
+            className="w-4 h-4 rounded accent-indigo-600 cursor-pointer"
+          />
+        </label>
+
+        <label className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 cursor-pointer">
+          <div>
+            <div className="text-xs font-semibold text-slate-900 dark:text-white">
+              Show AI Copilot
+            </div>
+            <div className="text-[11px] text-slate-500 dark:text-slate-400">
+              Display Copilot button in header
+            </div>
+          </div>
+          <input
+            type="checkbox"
+            checked={preferences.showCopilot !== false}
+            onChange={(e) => updatePreferences({ showCopilot: e.target.checked })}
+            className="w-4 h-4 rounded accent-indigo-600 cursor-pointer"
+          />
+        </label>
+
+        <label className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 cursor-pointer">
+          <div>
+            <div className="text-xs font-semibold text-slate-900 dark:text-white">
+              Privacy Mode (Shift+P)
+            </div>
+            <div className="text-[11px] text-slate-500 dark:text-slate-400">
+              Blur sensitive balances on screen
+            </div>
+          </div>
+          <input
+            type="checkbox"
+            checked={Boolean(preferences.privacyMode)}
+            onChange={(e) => updatePreferences({ privacyMode: e.target.checked })}
+            className="w-4 h-4 rounded accent-indigo-600 cursor-pointer"
+          />
+        </label>
       </div>
     </div>
   );

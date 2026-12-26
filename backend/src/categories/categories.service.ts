@@ -4,16 +4,35 @@ import {
   categories,
   userCategoryExclusions,
   categoryRules,
+  transactionRules,
   transactions,
   categoryBudgets,
 } from '@lunaria/db';
-import { eq, or, isNull, and, desc, inArray } from 'drizzle-orm';
+import { eq, or, isNull, and, desc, inArray, sql } from 'drizzle-orm';
 import { DATABASE_TOKEN } from '../database/database.module.js';
 import {
   SYSTEM_DEFAULT_CATEGORIES,
   type CreateCategoryDto,
+  type CreateTransactionRuleDto,
+  type TransactionRuleMatchField,
   type UpdateCategoryDto,
 } from '@lunaria/types';
+
+export function matchTransactionRule(
+  rule: { matchField: string; matchValue: string; enabled?: boolean },
+  tx: { name?: string | null; merchantName?: string | null },
+): boolean {
+  if (rule.enabled === false) return false;
+  const needle = (rule.matchValue || '').trim().toLowerCase();
+  if (!needle) return false;
+  const field = (rule.matchField || 'any') as TransactionRuleMatchField;
+  const merchant = (tx.merchantName || '').toLowerCase();
+  const name = (tx.name || '').toLowerCase();
+
+  if (field === 'merchant') return merchant.includes(needle);
+  if (field === 'name') return name.includes(needle);
+  return merchant.includes(needle) || name.includes(needle);
+}
 
 @Injectable()
 export class CategoriesService {
@@ -380,6 +399,36 @@ export class CategoriesService {
       .orderBy(desc(categoryRules.updatedAt));
   }
 
+  private transactionRulesTableEnsured = false;
+
+  private async ensureTransactionRulesTable() {
+    if (this.transactionRulesTableEnsured) return;
+    if (typeof (this.db as any)?.execute !== 'function') {
+      this.transactionRulesTableEnsured = true;
+      return;
+    }
+    try {
+      await this.db.execute(sql`
+        CREATE TABLE IF NOT EXISTS transaction_rules (
+          id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+          user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          match_field TEXT NOT NULL DEFAULT 'any',
+          match_value TEXT NOT NULL,
+          assign_category TEXT,
+          exclude_from_budget BOOLEAN NOT NULL DEFAULT FALSE,
+          enabled BOOLEAN NOT NULL DEFAULT TRUE,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+        CREATE INDEX IF NOT EXISTS idx_transaction_rules_user ON transaction_rules(user_id);
+        ALTER TABLE transactions
+          ADD COLUMN IF NOT EXISTS exclude_from_budget BOOLEAN NOT NULL DEFAULT FALSE;
+      `);
+      this.transactionRulesTableEnsured = true;
+    } catch {
+      // non-fatal
+    }
+  }
+
   /**
    * Deletes a learned auto-categorization rule
    */
@@ -389,5 +438,102 @@ export class CategoriesService {
       .where(and(eq(categoryRules.userId, userId), eq(categoryRules.id, ruleId)));
 
     return { success: true };
+  }
+
+  async getRules(userId: string) {
+    await this.ensureTransactionRulesTable();
+    return this.db
+      .select()
+      .from(transactionRules)
+      .where(eq(transactionRules.userId, userId))
+      .orderBy(desc(transactionRules.createdAt));
+  }
+
+  async createRule(userId: string, dto: CreateTransactionRuleDto) {
+    await this.ensureTransactionRulesTable();
+    const matchValue = dto.matchValue?.trim();
+    if (!matchValue) {
+      throw new BadRequestException('Match text is required');
+    }
+    if (!dto.assignCategory?.trim() && !dto.excludeFromBudget) {
+      throw new BadRequestException(
+        'Provide either a target category or enable excludeFromBudget',
+      );
+    }
+
+    const [created] = await this.db
+      .insert(transactionRules)
+      .values({
+        userId,
+        matchField: dto.matchField || 'any',
+        matchValue,
+        assignCategory: dto.assignCategory?.trim() || null,
+        excludeFromBudget: Boolean(dto.excludeFromBudget),
+        enabled: true,
+      })
+      .returning();
+
+    return created;
+  }
+
+  async deleteRule(userId: string, id: string) {
+    await this.ensureTransactionRulesTable();
+    await this.db
+      .delete(transactionRules)
+      .where(and(eq(transactionRules.userId, userId), eq(transactionRules.id, id)));
+    return { success: true, id };
+  }
+
+  async applyRulesToExistingTransactions(userId: string) {
+    await this.ensureTransactionRulesTable();
+    const rules = await this.db
+      .select()
+      .from(transactionRules)
+      .where(and(eq(transactionRules.userId, userId), eq(transactionRules.enabled, true)));
+
+    if (rules.length === 0) {
+      return { updatedCount: 0 };
+    }
+
+    const userTx = await this.db
+      .select({
+        id: transactions.id,
+        name: transactions.name,
+        merchantName: transactions.merchantName,
+        category: transactions.category,
+        excludeFromBudget: transactions.excludeFromBudget,
+      })
+      .from(transactions)
+      .where(eq(transactions.userId, userId));
+
+    let updatedCount = 0;
+    for (const tx of userTx) {
+      let nextCategory: string | undefined;
+      let nextExclude: boolean | undefined;
+
+      for (const rule of rules) {
+        if (!matchTransactionRule(rule, tx)) continue;
+        if (rule.assignCategory && rule.assignCategory !== tx.category) {
+          nextCategory = rule.assignCategory;
+        }
+        if (rule.excludeFromBudget && !tx.excludeFromBudget) {
+          nextExclude = true;
+        }
+      }
+
+      if (nextCategory !== undefined || nextExclude !== undefined) {
+        await this.db
+          .update(transactions)
+          .set({
+            ...(nextCategory !== undefined ? { category: nextCategory } : {}),
+            ...(nextExclude !== undefined ? { excludeFromBudget: nextExclude } : {}),
+            updatedAt: new Date(),
+          })
+          .where(and(eq(transactions.id, tx.id), eq(transactions.userId, userId)));
+        updatedCount++;
+      }
+    }
+
+    return { updatedCount };
   }
 }

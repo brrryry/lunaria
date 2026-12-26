@@ -22,6 +22,7 @@ import { PlaidConnectModal } from '@/components/PlaidConnectModal';
 import { AiCopilotDrawer } from '@/components/ai/AiCopilotDrawer';
 import { fetchAllTransactions } from '@/lib/transactions';
 import { User, WidgetConfig } from '@lunaria/types';
+import { usePreferences } from '@/context/PreferencesContext';
 import {
   Loader2,
   GripVertical,
@@ -39,12 +40,12 @@ import {
 
 const DEFAULT_WIDGETS: WidgetConfig[] = [
   { id: 'net_worth', type: 'net_worth', title: 'Net Worth Overview', size: 'full', order: 0, visible: true },
-  { id: 'cash_flow', type: 'cash_flow', title: 'Cash Flow', size: 'md', order: 1, visible: true },
-  { id: 'spending_summary', type: 'spending_summary', title: 'Spending Breakdown', size: 'md', order: 2, visible: true },
-  { id: 'investment_graph', type: 'investment_graph', title: 'Investments', size: 'md', order: 3, visible: true },
-  { id: 'recent_transactions', type: 'recent_transactions', title: 'Recent Activity', size: 'md', order: 4, visible: true },
-  { id: 'budget_progress', type: 'budget_progress', title: 'Budget Snapshot', size: 'md', order: 5, visible: true },
-  { id: 'recurring_expenses', type: 'recurring_expenses', title: 'Recurring & Bills', size: 'md', order: 6, visible: true },
+  { id: 'budget_progress', type: 'budget_progress', title: 'Budget Snapshot', size: 'md', order: 1, visible: true },
+  { id: 'recent_transactions', type: 'recent_transactions', title: 'Recent Activity', size: 'md', order: 2, visible: true },
+  { id: 'recurring_expenses', type: 'recurring_expenses', title: 'Recurring & Bills', size: 'full', order: 3, visible: true },
+  { id: 'cash_flow', type: 'cash_flow', title: 'Cash Flow', size: 'md', order: 4, visible: false },
+  { id: 'spending_summary', type: 'spending_summary', title: 'Spending Breakdown', size: 'md', order: 5, visible: false },
+  { id: 'investment_graph', type: 'investment_graph', title: 'Investments', size: 'md', order: 6, visible: false },
 ];
 
 const WIDGET_TARGET_TAB: Record<string, { tab: string; label: string }> = {
@@ -75,6 +76,7 @@ export default function DashboardPage() {
   const [authToken, setAuthToken] = useState<string | null>(null);
   const [isAuthChecking, setIsAuthChecking] = useState(true);
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+  const { preferences } = usePreferences();
 
   const [activeTab, setActiveTab] = useState<string>(() => {
     if (typeof window !== 'undefined') {
@@ -86,9 +88,28 @@ export default function DashboardPage() {
       if (saved && VALID_TABS.includes(saved as any)) {
         return saved;
       }
+      try {
+        const rawPrefs = localStorage.getItem('lunaria_user_preferences');
+        const parsedPrefs = rawPrefs ? JSON.parse(rawPrefs) : null;
+        if (parsedPrefs?.defaultTab && VALID_TABS.includes(parsedPrefs.defaultTab)) {
+          return parsedPrefs.defaultTab;
+        }
+      } catch {
+        // ignore
+      }
     }
     return 'dashboard';
   });
+
+  // Apply backend defaultTab if user hasn't navigated via hash or localStorage
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const hasHash = Boolean(window.location.hash.replace('#', ''));
+    const hasSavedTab = Boolean(localStorage.getItem('lunaria_active_tab'));
+    if (!hasHash && !hasSavedTab && preferences.defaultTab && VALID_TABS.includes(preferences.defaultTab)) {
+      setActiveTab(preferences.defaultTab);
+    }
+  }, [preferences.defaultTab]);
 
   const handleSelectTab = useCallback((tab: string) => {
     if (VALID_TABS.includes(tab as any)) {
@@ -489,30 +510,17 @@ export default function DashboardPage() {
             {/* 1. Header & Welcome Strip */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
               <div>
-                <h1 className="text-xl sm:text-2xl md:text-3xl font-extrabold text-slate-900 dark:text-white tracking-tight">
+                <h1 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white tracking-tight">
                   Welcome back, {userFirstName}
                 </h1>
-                <p className="text-xs md:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                   {isLiveConnected
-                    ? `${accounts.length} Plaid account${accounts.length === 1 ? '' : 's'
-                    } connected & synchronized with PostgreSQL`
-                    : 'Plaid live sync ready • Click "Connect Bank" to link institutions'}
+                    ? `${accounts.length} connected account${accounts.length === 1 ? '' : 's'}`
+                    : 'Link a bank account to start tracking'}
                 </p>
               </div>
 
               <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto shrink-0 max-w-full">
-                <div className="flex items-center gap-2 px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-xl bg-white/80 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-300 shadow-sm">
-                  <span
-                    className={`w-2 h-2 rounded-full shrink-0 ${isLiveConnected ? 'bg-emerald-400' : 'bg-indigo-400'
-                      } animate-pulse`}
-                  />
-                  <span className="truncate text-[11px] sm:text-xs">
-                    {isLiveConnected
-                      ? 'Live Plaid Bank Connection Active'
-                      : 'Authenticated • Port 3001'}
-                  </span>
-                </div>
-
                 {isEditingLayout ? (
                   <>
                     <button
@@ -587,7 +595,7 @@ export default function DashboardPage() {
                         : ''
                     } ${
                       isEditingLayout
-                        ? 'ring-2 ring-dashed ring-indigo-500/40 dark:ring-indigo-400/40'
+                        ? 'border-2 border-dashed border-indigo-500/40 dark:border-indigo-400/40'
                         : ''
                     } ${isDragging ? 'opacity-40 scale-[0.99]' : ''} ${
                       isDragOver ? 'ring-2 ring-purple-500 scale-[1.01]' : ''
@@ -652,8 +660,8 @@ export default function DashboardPage() {
 
                     {/* Quick View Pill on Hover (when not editing) */}
                     {!isEditingLayout && targetInfo && (
-                      <div className="pointer-events-none absolute top-3 right-3 z-20 opacity-0 group-hover:opacity-100 transition-opacity duration-150">
-                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold bg-indigo-600/90 text-white shadow-md backdrop-blur-sm">
+                      <div className="pointer-events-none absolute bottom-3 right-3 z-20 opacity-0 group-hover:opacity-100 transition-opacity duration-150">
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-semibold bg-slate-900/80 dark:bg-slate-800/90 text-white shadow-sm">
                           <span>Open {targetInfo.label}</span>
                           <ArrowUpRight className="w-3 h-3" />
                         </span>

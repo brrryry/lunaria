@@ -18,6 +18,7 @@ import {
   normalizePlaidCategory,
 } from '@lunaria/types';
 import { DATABASE_TOKEN } from '../database/database.module.js';
+import { loadUserPreferences } from '../common/user-preferences.util.js';
 import { PlaidRecurringService } from '../plaid/plaid-recurring.service.js';
 import { getMonthlyMultiplier } from '../plaid/recurring-detector.util.js';
 
@@ -71,16 +72,30 @@ export class BudgetService {
     }
   }
 
-  private getMonthDateRange(month: string) {
+  private getMonthDateRange(month: string, startDay: number = 1) {
     const [yearStr, monthStr] = month.split('-');
     const year = parseInt(yearStr, 10);
     const m = parseInt(monthStr, 10);
 
-    const startDate = `${month}-01`;
-    const lastDay = new Date(year, m, 0).getDate();
-    const endDate = `${month}-${String(lastDay).padStart(2, '0')}`;
+    if (startDay <= 1) {
+      const startDate = `${month}-01`;
+      const lastDay = new Date(year, m, 0).getDate();
+      const endDate = `${month}-${String(lastDay).padStart(2, '0')}`;
+      return { startDate, endDate, totalDays: lastDay };
+    }
 
-    return { startDate, endDate, totalDays: lastDay };
+    // Custom pay-cycle start day: e.g., startDay=15 for 2026-06 spans 2026-06-15..2026-07-14
+    const maxStartDay = Math.min(28, Math.max(1, startDay));
+    const startObj = new Date(Date.UTC(year, m - 1, maxStartDay));
+    const nextCycleObj = new Date(Date.UTC(year, m, maxStartDay));
+    const endObj = new Date(nextCycleObj.getTime() - 24 * 60 * 60 * 1000);
+
+    const startDate = startObj.toISOString().slice(0, 10);
+    const endDate = endObj.toISOString().slice(0, 10);
+    const totalDays = Math.round(
+      (nextCycleObj.getTime() - startObj.getTime()) / (1000 * 60 * 60 * 24),
+    );
+    return { startDate, endDate, totalDays };
   }
 
   private getPreviousMonth(month: string): string {
@@ -200,7 +215,11 @@ export class BudgetService {
         ? month
         : new Date().toISOString().substring(0, 7);
 
-    const { startDate, endDate, totalDays } = this.getMonthDateRange(activeMonth);
+    const prefs = await loadUserPreferences(this.db, userId);
+    const { startDate, endDate, totalDays } = this.getMonthDateRange(
+      activeMonth,
+      prefs.budgetStartDay,
+    );
     const prevMonth = this.getPreviousMonth(activeMonth);
     const { daysRemaining, pacingFraction } = this.getMonthPacingInfo(
       activeMonth,
@@ -287,6 +306,7 @@ export class BudgetService {
           subCategory: transactions.subCategory,
           name: transactions.name,
           merchantName: transactions.merchantName,
+          pending: transactions.pending,
           excludeFromBudget: transactions.excludeFromBudget,
         })
         .from(transactions)
@@ -307,6 +327,7 @@ export class BudgetService {
           name: transactions.name,
           merchantName: transactions.merchantName,
           date: transactions.date,
+          pending: transactions.pending,
           excludeFromBudget: transactions.excludeFromBudget,
         })
         .from(transactions)
@@ -420,6 +441,7 @@ export class BudgetService {
 
     for (const tx of monthTransactions) {
       if ((tx as any).excludeFromBudget) continue;
+      if (prefs.includePendingInBudget === false && (tx as any).pending) continue;
       if (this.isTransferOrCreditCardPayment(tx)) continue;
 
       const amt = Number(tx.amount) || 0;
@@ -448,6 +470,7 @@ export class BudgetService {
 
     for (const tx of prior3Transactions) {
       if ((tx as any).excludeFromBudget) continue;
+      if (prefs.includePendingInBudget === false && (tx as any).pending) continue;
       if (this.isTransferOrCreditCardPayment(tx)) continue;
       const txMonth = tx.date ? String(tx.date).substring(0, 7) : '';
       if (txMonth) priorMonthsPresent.add(txMonth);

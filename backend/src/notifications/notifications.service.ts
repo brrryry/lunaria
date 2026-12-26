@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { eq, and, or, desc, sql, gte, lte } from 'drizzle-orm';
 import { Resend } from 'resend';
 import { DATABASE_TOKEN } from '../database/database.module.js';
+import { loadUserPreferences } from '../common/user-preferences.util.js';
 import { PushService } from './push.service.js';
 import {
   LunariaDb,
@@ -554,6 +555,10 @@ export class NotificationsService {
       }
 
       // 3. Check each budgeted category
+      const userPrefs = await loadUserPreferences(this.db, userId);
+      const warningThresholdPct = Math.min(95, Math.max(50, Number(userPrefs.budgetWarningThreshold) || 80));
+      const warningRatio = warningThresholdPct / 100;
+
       for (const budget of savedBudgets) {
         const budgeted = Number(budget.budgetedAmount) || 0;
         if (budgeted <= 0) continue;
@@ -561,9 +566,9 @@ export class NotificationsService {
         const actual = actualSpentMap.get(budget.category.toLowerCase()) || 0;
         const pct = budgeted > 0 ? Math.round((actual / budgeted) * 100) : 0;
 
-        // 1. 80% pacing warning (when between 80% and 100%, once per category per month)
-        if (actual >= budgeted * 0.8 && actual <= budgeted) {
-          const warnKey = `budget-warning-80-${month}-${budget.category.toLowerCase()}`;
+        // 1. Pacing warning (once per category per month)
+        if (actual >= budgeted * warningRatio && actual <= budgeted) {
+          const warnKey = `budget-warning-threshold-${month}-${budget.category.toLowerCase()}`;
           const [alreadyWarned] = await this.db
             .select()
             .from(notifications)
@@ -578,12 +583,12 @@ export class NotificationsService {
           if (!alreadyWarned) {
             await this.dispatchNotification(userId, {
               type: 'budget_exceeded',
-              title: 'Budget Pacing Alert (80%)',
+              title: `Budget Pacing Alert (${warningThresholdPct}%)`,
               message: `You have used ${pct}% of your ${month} ${budget.category} budget ($${actual.toFixed(2)} of $${budgeted.toFixed(2)}).`,
               amount: actual,
               metadata: {
                 budgetKey: warnKey,
-                threshold: 80,
+                threshold: warningThresholdPct,
                 category: budget.category,
                 month,
                 budgeted,

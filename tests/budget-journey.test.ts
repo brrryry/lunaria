@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { BudgetService } from '../backend/src/budget/budget.service';
 
 function createMockDb(options: {
+  preferencesRow?: any[];
   savedBudgets?: any[];
   priorBudgets?: any[];
   monthTransactions?: any[];
@@ -11,6 +12,7 @@ function createMockDb(options: {
 }) {
   let selectCall = 0;
   const responses = [
+    options.preferencesRow ?? [{ currency: 'USD', preferences: {} }],
     options.savedBudgets ?? [],
     options.priorBudgets ?? [],
     options.monthTransactions ?? [],
@@ -24,6 +26,7 @@ function createMockDb(options: {
       from: () => chain,
       innerJoin: () => chain,
       where: () => chain,
+      limit: () => Promise.resolve(rows),
       orderBy: () => Promise.resolve(rows),
       then: (resolve: any, reject: any) => Promise.resolve(rows).then(resolve, reject),
     };

@@ -13,6 +13,7 @@ import {
 import { eq, and, or, isNull, inArray } from 'drizzle-orm';
 import { normalizePlaidCategory } from '@lunaria/types';
 import { DATABASE_TOKEN } from '../database/database.module.js';
+import { loadUserPreferences } from '../common/user-preferences.util.js';
 import { EncryptionService } from '../common/encryption.service.js';
 import { StocksService } from '../stocks/stocks.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
@@ -437,9 +438,26 @@ export class PlaidSyncService {
 
       for (const item of activeItems) {
         try {
+          const prefs = await loadUserPreferences(this.db, item.userId);
+          const intervalHours = Number(prefs.plaidSyncIntervalHours ?? 1);
+          if (intervalHours === 0) {
+            this.logger.debug(`Cron sync skipped for user ${item.userId} (manual sync mode).`);
+            continue;
+          }
+          if (intervalHours > 1 && item.updatedAt) {
+            const elapsedMs = Date.now() - new Date(item.updatedAt).getTime();
+            if (elapsedMs < intervalHours * 60 * 60 * 1000) {
+              continue;
+            }
+          }
+
           const accessToken = this.encryption.decrypt(item.accessTokenEncrypted);
           await this.syncAllForItem(item.id, accessToken, item.userId, item.institutionName);
           await reconcilePendingTransactionsInDb(this.db, item.userId);
+          await this.db
+            .update(plaidItems)
+            .set({ updatedAt: new Date() })
+            .where(eq(plaidItems.id, item.id));
           this.logger.log(
             `Cron synced item ${item.id} (${item.institutionName || 'Financial Institution'}) for user ${item.userId}`,
           );

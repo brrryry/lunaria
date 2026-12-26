@@ -10,7 +10,11 @@ import {
   Query,
 } from '@nestjs/common';
 import { CategoriesService } from './categories.service.js';
-import { CreateCategoryClassDto, UpdateCategoryClassDto } from './categories.dto.js';
+import {
+  CreateCategoryClassDto,
+  CreateTransactionRuleClassDto,
+  UpdateCategoryClassDto,
+} from './categories.dto.js';
 import { CurrentUserId } from '../auth/auth.decorators.js';
 
 @Controller('categories')
@@ -64,6 +68,32 @@ export class CategoriesController {
     @Param('id', ParseUUIDPipe) id: string,
   ) {
     return this.categoriesService.restoreSingleCategory(userId, id);
+  }
+
+  @Get('rules')
+  async getTransactionRules(@CurrentUserId() userId: string) {
+    return this.categoriesService.getRules(userId);
+  }
+
+  @Post('rules')
+  async createTransactionRule(
+    @CurrentUserId() userId: string,
+    @Body() dto: CreateTransactionRuleClassDto,
+  ) {
+    return this.categoriesService.createRule(userId, dto);
+  }
+
+  @Post('rules/apply')
+  async applyTransactionRules(@CurrentUserId() userId: string) {
+    return this.categoriesService.applyRulesToExistingTransactions(userId);
+  }
+
+  @Delete('rules/tx/:id')
+  async deleteTransactionRule(
+    @CurrentUserId() userId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.categoriesService.deleteRule(userId, id);
   }
 
   @Get('rules/all')

@@ -76,3 +76,22 @@ export const userCategoryExclusions = pgTable(
 export type UserCategoryExclusionRecord = typeof userCategoryExclusions.$inferSelect;
 export type NewUserCategoryExclusionRecord = typeof userCategoryExclusions.$inferInsert;
 
+export const transactionRules = pgTable(
+  'transaction_rules',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    userId: uuid('user_id')
+      .references(() => users.id, { onDelete: 'cascade' })
+      .notNull(),
+    matchField: text('match_field').default('any').notNull(), // 'merchant' | 'name' | 'any'
+    matchValue: text('match_value').notNull(),
+    assignCategory: text('assign_category'),
+    excludeFromBudget: boolean('exclude_from_budget').default(false).notNull(),
+    enabled: boolean('enabled').default(true).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index('idx_transaction_rules_user').on(table.userId)],
+);
+
+export type TransactionRuleRecord = typeof transactionRules.$inferSelect;
+export type NewTransactionRuleRecord = typeof transactionRules.$inferInsert;
