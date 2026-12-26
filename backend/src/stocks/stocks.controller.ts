@@ -27,11 +27,6 @@ export class StocksController {
     return this.stocksService.getHoldings(userId);
   }
 
-  @Get('ticker/:symbol')
-  async getTicker(@Param('symbol') symbol: string) {
-    return this.stocksService.getTickerHistory(symbol);
-  }
-
   @Get('activity')
   async getActivity(
     @CurrentUserId() userId: string,

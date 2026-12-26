@@ -14,6 +14,7 @@ import {
   plaidItems,
   users,
 } from '@lunaria/db';
+import { isTransferOrCreditCardPayment } from '@lunaria/types';
 
 export interface UpdatePreferencesDto {
   emailEnabled?: boolean;
@@ -35,41 +36,42 @@ export interface UpdatePreferencesDto {
   expenseAlertPush?: boolean;
   expenseMinAmount?: number | string;
 
-  txNeedReview?: boolean;
-  txNeedReviewEmail?: boolean;
-  txNeedReviewPush?: boolean;
-
-  receiptImportError?: boolean;
-  receiptImportErrorEmail?: boolean;
-  receiptImportErrorPush?: boolean;
-
-  receiptImported?: boolean;
-  receiptImportedEmail?: boolean;
-  receiptImportedPush?: boolean;
-
-  receiptMatched?: boolean;
-  receiptMatchedEmail?: boolean;
-  receiptMatchedPush?: boolean;
-
-  dailyTopMovers?: boolean;
-  dailyTopMoversEmail?: boolean;
-  dailyTopMoversPush?: boolean;
-
   budgetExceeded?: boolean;
   budgetExceededEmail?: boolean;
   budgetExceededPush?: boolean;
 }
+
+const PREFERENCE_KEYS: ReadonlyArray<keyof UpdatePreferencesDto> = [
+  'emailEnabled',
+  'pushEnabled',
+  'inAppEnabled',
+  'emailAddress',
+  'accountDisconnected',
+  'accountDisconnectedEmail',
+  'accountDisconnectedPush',
+  'depositAlert',
+  'depositAlertEmail',
+  'depositAlertPush',
+  'depositMinAmount',
+  'expenseAlert',
+  'expenseAlertEmail',
+  'expenseAlertPush',
+  'expenseMinAmount',
+  'budgetExceeded',
+  'budgetExceededEmail',
+  'budgetExceededPush',
+];
+
+const STRING_PREFERENCE_KEYS = new Set<keyof UpdatePreferencesDto>([
+  'depositMinAmount',
+  'expenseMinAmount',
+]);
 
 export interface DispatchNotificationDto {
   type:
     | 'account_disconnected'
     | 'deposit_alert'
     | 'expense_alert'
-    | 'tx_review'
-    | 'receipt_imported'
-    | 'receipt_matched'
-    | 'receipt_error'
-    | 'daily_movers'
     | 'budget_exceeded'
     | 'system';
   title: string;
@@ -151,26 +153,6 @@ export class NotificationsService {
         expenseAlertPush: true,
         expenseMinAmount: '500.00',
 
-        txNeedReview: true,
-        txNeedReviewEmail: true,
-        txNeedReviewPush: true,
-
-        receiptImportError: true,
-        receiptImportErrorEmail: true,
-        receiptImportErrorPush: true,
-
-        receiptImported: true,
-        receiptImportedEmail: true,
-        receiptImportedPush: true,
-
-        receiptMatched: true,
-        receiptMatchedEmail: true,
-        receiptMatchedPush: true,
-
-        dailyTopMovers: true,
-        dailyTopMoversEmail: true,
-        dailyTopMoversPush: true,
-
         budgetExceeded: true,
         budgetExceededEmail: true,
         budgetExceededPush: true,
@@ -181,54 +163,19 @@ export class NotificationsService {
   }
 
   async updatePreferences(userId: string, dto: UpdatePreferencesDto) {
-    await this.getPreferences(userId); // ensure row exists
+    await this.getPreferences(userId);
 
     const updateData: Record<string, any> = {
       updatedAt: new Date(),
     };
 
-    if (dto.emailEnabled !== undefined) updateData.emailEnabled = dto.emailEnabled;
-    if (dto.pushEnabled !== undefined) updateData.pushEnabled = dto.pushEnabled;
-    if (dto.inAppEnabled !== undefined) updateData.inAppEnabled = dto.inAppEnabled;
-    if (dto.emailAddress !== undefined) updateData.emailAddress = dto.emailAddress;
-
-    if (dto.accountDisconnected !== undefined) updateData.accountDisconnected = dto.accountDisconnected;
-    if (dto.accountDisconnectedEmail !== undefined) updateData.accountDisconnectedEmail = dto.accountDisconnectedEmail;
-    if (dto.accountDisconnectedPush !== undefined) updateData.accountDisconnectedPush = dto.accountDisconnectedPush;
-
-    if (dto.depositAlert !== undefined) updateData.depositAlert = dto.depositAlert;
-    if (dto.depositAlertEmail !== undefined) updateData.depositAlertEmail = dto.depositAlertEmail;
-    if (dto.depositAlertPush !== undefined) updateData.depositAlertPush = dto.depositAlertPush;
-    if (dto.depositMinAmount !== undefined) updateData.depositMinAmount = String(dto.depositMinAmount);
-
-    if (dto.expenseAlert !== undefined) updateData.expenseAlert = dto.expenseAlert;
-    if (dto.expenseAlertEmail !== undefined) updateData.expenseAlertEmail = dto.expenseAlertEmail;
-    if (dto.expenseAlertPush !== undefined) updateData.expenseAlertPush = dto.expenseAlertPush;
-    if (dto.expenseMinAmount !== undefined) updateData.expenseMinAmount = String(dto.expenseMinAmount);
-
-    if (dto.txNeedReview !== undefined) updateData.txNeedReview = dto.txNeedReview;
-    if (dto.txNeedReviewEmail !== undefined) updateData.txNeedReviewEmail = dto.txNeedReviewEmail;
-    if (dto.txNeedReviewPush !== undefined) updateData.txNeedReviewPush = dto.txNeedReviewPush;
-
-    if (dto.receiptImportError !== undefined) updateData.receiptImportError = dto.receiptImportError;
-    if (dto.receiptImportErrorEmail !== undefined) updateData.receiptImportErrorEmail = dto.receiptImportErrorEmail;
-    if (dto.receiptImportErrorPush !== undefined) updateData.receiptImportErrorPush = dto.receiptImportErrorPush;
-
-    if (dto.receiptImported !== undefined) updateData.receiptImported = dto.receiptImported;
-    if (dto.receiptImportedEmail !== undefined) updateData.receiptImportedEmail = dto.receiptImportedEmail;
-    if (dto.receiptImportedPush !== undefined) updateData.receiptImportedPush = dto.receiptImportedPush;
-
-    if (dto.receiptMatched !== undefined) updateData.receiptMatched = dto.receiptMatched;
-    if (dto.receiptMatchedEmail !== undefined) updateData.receiptMatchedEmail = dto.receiptMatchedEmail;
-    if (dto.receiptMatchedPush !== undefined) updateData.receiptMatchedPush = dto.receiptMatchedPush;
-
-    if (dto.dailyTopMovers !== undefined) updateData.dailyTopMovers = dto.dailyTopMovers;
-    if (dto.dailyTopMoversEmail !== undefined) updateData.dailyTopMoversEmail = dto.dailyTopMoversEmail;
-    if (dto.dailyTopMoversPush !== undefined) updateData.dailyTopMoversPush = dto.dailyTopMoversPush;
-
-    if (dto.budgetExceeded !== undefined) updateData.budgetExceeded = dto.budgetExceeded;
-    if (dto.budgetExceededEmail !== undefined) updateData.budgetExceededEmail = dto.budgetExceededEmail;
-    if (dto.budgetExceededPush !== undefined) updateData.budgetExceededPush = dto.budgetExceededPush;
+    for (const key of PREFERENCE_KEYS) {
+      if (dto[key] !== undefined) {
+        updateData[key] = STRING_PREFERENCE_KEYS.has(key)
+          ? String(dto[key])
+          : dto[key];
+      }
+    }
 
     const [updated] = await this.db
       .update(notificationPreferences)
@@ -336,31 +283,6 @@ export class NotificationsService {
             payload.amount >= Number(prefs.expenseMinAmount));
         allowEmail = allowEmail && prefs.expenseAlertEmail;
         allowPush = allowPush && prefs.expenseAlertPush;
-        break;
-      case 'tx_review':
-        isCategoryEnabled = prefs.txNeedReview;
-        allowEmail = allowEmail && prefs.txNeedReviewEmail;
-        allowPush = allowPush && prefs.txNeedReviewPush;
-        break;
-      case 'receipt_imported':
-        isCategoryEnabled = prefs.receiptImported;
-        allowEmail = allowEmail && prefs.receiptImportedEmail;
-        allowPush = allowPush && prefs.receiptImportedPush;
-        break;
-      case 'receipt_matched':
-        isCategoryEnabled = prefs.receiptMatched;
-        allowEmail = allowEmail && prefs.receiptMatchedEmail;
-        allowPush = allowPush && prefs.receiptMatchedPush;
-        break;
-      case 'receipt_error':
-        isCategoryEnabled = prefs.receiptImportError;
-        allowEmail = allowEmail && prefs.receiptImportErrorEmail;
-        allowPush = allowPush && prefs.receiptImportErrorPush;
-        break;
-      case 'daily_movers':
-        isCategoryEnabled = prefs.dailyTopMovers;
-        allowEmail = allowEmail && prefs.dailyTopMoversEmail;
-        allowPush = allowPush && prefs.dailyTopMoversPush;
         break;
       case 'budget_exceeded':
         isCategoryEnabled = prefs.budgetExceeded;
@@ -529,6 +451,9 @@ export class NotificationsService {
         .select({
           amount: transactions.amount,
           category: transactions.category,
+          subCategory: transactions.subCategory,
+          name: transactions.name,
+          merchantName: transactions.merchantName,
         })
         .from(transactions)
         .innerJoin(accounts, eq(transactions.accountId, accounts.id))
@@ -545,10 +470,10 @@ export class NotificationsService {
       for (const tx of monthTransactions) {
         const amt = Number(tx.amount) || 0;
         if (amt > 0 && tx.category) {
-          const catKey = tx.category.toLowerCase();
-          if (catKey === 'transfer' || catKey === 'payment') {
+          if (isTransferOrCreditCardPayment(tx)) {
             continue;
           }
+          const catKey = tx.category.toLowerCase();
           actualSpentMap.set(catKey, (actualSpentMap.get(catKey) || 0) + amt);
         }
       }
@@ -628,88 +553,86 @@ export class NotificationsService {
       tx.plaidTransactionId || tx.id || `${tx.date}-${tx.amount}-${tx.name}`;
     const pendingKeyIdentifier = tx.pendingTransactionId;
 
-    // 1. Check deposit alert (in Plaid/accounting, negative amount is an inflow/credit)
     if (numAmount < 0 && prefs.depositAlert) {
-      const minDeposit = Number(prefs.depositMinAmount) || 500;
-      const absAmount = Math.abs(numAmount);
-      if (absAmount >= minDeposit) {
-        const metaKey = `deposit-alert-${txKeyIdentifier}`;
-        const pendingMetaKey = pendingKeyIdentifier
-          ? `deposit-alert-${pendingKeyIdentifier}`
-          : null;
-
-        const condition = pendingMetaKey
-          ? and(
-              eq(notifications.userId, userId),
-              or(
-                sql`${notifications.metadata}->>'txKey' = ${metaKey}`,
-                sql`${notifications.metadata}->>'txKey' = ${pendingMetaKey}`,
-              ),
-            )
-          : and(
-              eq(notifications.userId, userId),
-              sql`${notifications.metadata}->>'txKey' = ${metaKey}`,
-            );
-
-        const [exists] = await this.db
-          .select()
-          .from(notifications)
-          .where(condition)
-          .limit(1);
-
-        if (!exists) {
-          return this.dispatchNotification(userId, {
-            type: 'deposit_alert',
-            title: 'Deposit Alert',
-            message: `A deposit of $${absAmount.toFixed(2)} synced from ${tx.merchantName || tx.name}.`,
-            amount: absAmount,
-            metadata: { txKey: metaKey, txId: txKeyIdentifier, date: tx.date },
-          });
-        }
-      }
+      return this.dispatchThresholdTransactionAlert(userId, {
+        type: 'deposit_alert',
+        title: 'Deposit Alert',
+        prefix: 'deposit-alert',
+        amount: Math.abs(numAmount),
+        minAmount: Number(prefs.depositMinAmount) || 500,
+        message: `A deposit of $${Math.abs(numAmount).toFixed(2)} synced from ${tx.merchantName || tx.name}.`,
+        txKeyIdentifier,
+        pendingKeyIdentifier,
+        date: tx.date,
+      });
     }
 
-    // 2. Check expense alert (in Plaid, positive amount is an outflow/debit)
     if (numAmount > 0 && prefs.expenseAlert) {
-      const minExpense = Number(prefs.expenseMinAmount) || 500;
-      if (numAmount >= minExpense) {
-        const metaKey = `expense-alert-${txKeyIdentifier}`;
-        const pendingMetaKey = pendingKeyIdentifier
-          ? `expense-alert-${pendingKeyIdentifier}`
-          : null;
-
-        const condition = pendingMetaKey
-          ? and(
-              eq(notifications.userId, userId),
-              or(
-                sql`${notifications.metadata}->>'txKey' = ${metaKey}`,
-                sql`${notifications.metadata}->>'txKey' = ${pendingMetaKey}`,
-              ),
-            )
-          : and(
-              eq(notifications.userId, userId),
-              sql`${notifications.metadata}->>'txKey' = ${metaKey}`,
-            );
-
-        const [exists] = await this.db
-          .select()
-          .from(notifications)
-          .where(condition)
-          .limit(1);
-
-        if (!exists) {
-          return this.dispatchNotification(userId, {
-            type: 'expense_alert',
-            title: 'Expense Alert',
-            message: `An expense of $${numAmount.toFixed(2)} synced at ${tx.merchantName || tx.name}.`,
-            amount: numAmount,
-            metadata: { txKey: metaKey, txId: txKeyIdentifier, date: tx.date },
-          });
-        }
-      }
+      return this.dispatchThresholdTransactionAlert(userId, {
+        type: 'expense_alert',
+        title: 'Expense Alert',
+        prefix: 'expense-alert',
+        amount: numAmount,
+        minAmount: Number(prefs.expenseMinAmount) || 500,
+        message: `An expense of $${numAmount.toFixed(2)} synced at ${tx.merchantName || tx.name}.`,
+        txKeyIdentifier,
+        pendingKeyIdentifier,
+        date: tx.date,
+      });
     }
 
     return null;
+  }
+
+  private async dispatchThresholdTransactionAlert(
+    userId: string,
+    opts: {
+      type: 'deposit_alert' | 'expense_alert';
+      title: string;
+      prefix: string;
+      amount: number;
+      minAmount: number;
+      message: string;
+      txKeyIdentifier: string;
+      pendingKeyIdentifier?: string;
+      date: string;
+    },
+  ) {
+    if (opts.amount < opts.minAmount) return null;
+
+    const metaKey = `${opts.prefix}-${opts.txKeyIdentifier}`;
+    const pendingMetaKey = opts.pendingKeyIdentifier
+      ? `${opts.prefix}-${opts.pendingKeyIdentifier}`
+      : null;
+
+    const condition = pendingMetaKey
+      ? and(
+          eq(notifications.userId, userId),
+          or(
+            sql`${notifications.metadata}->>'txKey' = ${metaKey}`,
+            sql`${notifications.metadata}->>'txKey' = ${pendingMetaKey}`,
+          ),
+        )
+      : and(
+          eq(notifications.userId, userId),
+          sql`${notifications.metadata}->>'txKey' = ${metaKey}`,
+        );
+
+    const [exists] = await this.db
+      .select()
+      .from(notifications)
+      .where(condition)
+      .limit(1);
+
+    if (exists) return null;
+
+    return this.dispatchNotification(userId, {
+      type: opts.type,
+      title: opts.title,
+      message: opts.message,
+      amount: opts.amount,
+      metadata: { txKey: metaKey, txId: opts.txKeyIdentifier, date: opts.date },
+    });
   }
 
   async evaluateLiveAlerts(userId: string) {
