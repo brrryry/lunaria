@@ -1,19 +1,37 @@
 import { Inject, Injectable, Logger, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import {
-  LunariaDb,
-  users,
-  UserRow,
-} from '@lunaria/db';
+import { LunariaDb, users, UserRow } from '@lunaria/db';
 import { eq, or } from 'drizzle-orm';
+import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
 import { DATABASE_TOKEN } from '../database/database.module.js';
+import { AuthenticatedUser, AuthMethod } from './auth.decorators.js';
+import { isEmailWhitelisted as checkEmailWhitelisted } from './whitelist.util.js';
 
 export interface JwtPayload {
   sub: string;
   email: string;
   name: string;
   avatarUrl?: string | null;
+}
+
+export interface AuthRequestLike {
+  headers?: Record<string, string | string[] | undefined>;
+  cookies?: Record<string, string | undefined>;
+  query?: Record<string, any>;
+  body?: Record<string, any>;
+}
+
+function getHeader(req: AuthRequestLike, name: string): string | undefined {
+  const raw = req.headers?.[name.toLowerCase()];
+  if (Array.isArray(raw)) return raw[0];
+  return typeof raw === 'string' ? raw : undefined;
+}
+
+function timingSafeSecretEqual(a: string, b: string): boolean {
+  const digestA = crypto.createHash('sha256').update(a, 'utf8').digest();
+  const digestB = crypto.createHash('sha256').update(b, 'utf8').digest();
+  return crypto.timingSafeEqual(digestA, digestB);
 }
 
 @Injectable()
@@ -55,25 +73,14 @@ export class AuthService {
   isEmailWhitelisted(email: string): boolean {
     const rawWhitelist =
       this.configService.get<string>('AUTH_WHITELIST_EMAILS') || '';
-
-    const whitelist = rawWhitelist
-      .split(',')
-      .map((e) => e.trim().toLowerCase())
-      .filter(Boolean);
-
-    // If whitelist is empty: in production, reject all logins to prevent open internet access.
-    // In development mode, permit all authenticated Google users.
-    if (whitelist.length === 0) {
-      if (process.env.NODE_ENV === 'production') {
-        this.logger.error(
-          'CRITICAL: AUTH_WHITELIST_EMAILS is empty in production. Denying all login attempts to prevent unauthorized public access.',
-        );
-        return false;
-      }
-      return true;
+    const isProd = process.env.NODE_ENV === 'production';
+    const allowed = checkEmailWhitelisted(email, rawWhitelist, isProd);
+    if (!allowed && isProd && !rawWhitelist.trim()) {
+      this.logger.error(
+        'CRITICAL: AUTH_WHITELIST_EMAILS is empty in production. Denying all login attempts to prevent unauthorized public access.',
+      );
     }
-
-    return whitelist.includes(email.trim().toLowerCase());
+    return allowed;
   }
 
   verifyToken(token: string): JwtPayload {
@@ -84,6 +91,23 @@ export class AuthService {
     }
   }
 
+  private toAuthenticatedUser(
+    user: UserRow,
+    authMethod: AuthMethod,
+  ): AuthenticatedUser {
+    if (!this.isEmailWhitelisted(user.email)) {
+      throw new UnauthorizedException('UNAUTHORIZED_EMAIL');
+    }
+    return {
+      id: user.id,
+      email: user.email,
+      fullName: user.fullName,
+      avatarUrl: user.avatarUrl ?? null,
+      currency: user.currency || 'USD',
+      authMethod,
+    };
+  }
+
   async generateDemoSession(email?: string) {
     if (
       process.env.NODE_ENV === 'production' ||
@@ -92,7 +116,7 @@ export class AuthService {
       throw new UnauthorizedException('Demo session is disabled in production');
     }
 
-    // SEC-04: Removed hardcoded fallback email. An explicit email is required in dev mode.
+    // SEC-04: Explicit email is required in dev mode.
     if (!email) {
       throw new UnauthorizedException(
         'An explicit email body parameter is required for dev session generation',
@@ -109,6 +133,10 @@ export class AuthService {
       throw new UnauthorizedException('User not found');
     }
 
+    if (!this.isEmailWhitelisted(user.email)) {
+      throw new UnauthorizedException('UNAUTHORIZED_EMAIL');
+    }
+
     const token = this.createJwtToken(user);
     return {
       token,
@@ -117,6 +145,7 @@ export class AuthService {
         email: user.email,
         fullName: user.fullName,
         avatarUrl: user.avatarUrl,
+        currency: user.currency,
         token,
       },
     };
@@ -211,7 +240,6 @@ export class AuthService {
     const tokenData = await tokenRes.json();
     const accessToken = tokenData.access_token;
 
-    // Fetch Google User Profile
     const userInfoRes = await fetch('https://www.googleapis.com/oauth2/v2/userinfo', {
       headers: { Authorization: `Bearer ${accessToken}` },
     });
@@ -229,9 +257,16 @@ export class AuthService {
     };
   }
 
-  extractToken(authHeader?: string, cookieHeader?: string): string | null {
+  extractToken(
+    authHeader?: string,
+    cookieHeader?: string,
+    parsedCookieToken?: string,
+  ): string | null {
     if (authHeader && authHeader.startsWith('Bearer ')) {
       return authHeader.substring(7).trim();
+    }
+    if (parsedCookieToken && parsedCookieToken.trim()) {
+      return parsedCookieToken.trim();
     }
     if (authHeader && authHeader.includes('lunaria_token=')) {
       const match = authHeader.match(/(?:^|;\s*)lunaria_token=([^;]+)/);
@@ -244,101 +279,126 @@ export class AuthService {
     return null;
   }
 
-  async resolveUserId(
-    providedUserId?: string,
-    authHeader?: string,
-    apiKeyHeader?: string,
-    cookieHeader?: string,
-  ): Promise<string> {
-    // 1. Agent API Key authentication (for OpenClaw / autonomous agent integration)
-    const agentKey =
-      this.configService.get<string>('LUNARIA_AGENT_API_KEY') ||
-      process.env.LUNARIA_AGENT_API_KEY;
+  /**
+   * Single unified request authentication pipeline used by the global AuthGuard.
+   * Enforces the canonical email whitelist algorithm across all auth methods.
+   */
+  async authenticateRequest(
+    req: AuthRequestLike,
+    options: { allowAgentKey?: boolean; allowDevBypass?: boolean } = {},
+  ): Promise<AuthenticatedUser> {
+    const authHeader = getHeader(req, 'authorization');
+    const cookieHeader = getHeader(req, 'cookie');
+    const apiKeyHeader = getHeader(req, 'x-api-key');
+    const parsedCookieToken = req.cookies?.['lunaria_token'];
 
-    if (agentKey && agentKey.trim().length >= 8) {
-      const bearerCandidate =
-        authHeader && authHeader.startsWith('Bearer ')
-          ? authHeader.substring(7).trim()
-          : null;
-      const keyCandidate = (apiKeyHeader || bearerCandidate || '').trim();
+    // 1. Agent API Key authentication (only on @AllowAgentKey() endpoints)
+    if (options.allowAgentKey) {
+      const agentKey = (
+        this.configService.get<string>('LUNARIA_AGENT_API_KEY') ||
+        process.env.LUNARIA_AGENT_API_KEY ||
+        ''
+      ).trim();
 
-      if (keyCandidate && keyCandidate === agentKey.trim()) {
-        const targetEmail = (
-          this.configService.get<string>('LUNARIA_AGENT_USER_EMAIL') ||
-          process.env.LUNARIA_AGENT_USER_EMAIL ||
-          'thisisbryanchan@gmail.com'
-        ).trim().toLowerCase();
+      if (agentKey.length >= 8) {
+        const bearerCandidate =
+          authHeader && authHeader.startsWith('Bearer ')
+            ? authHeader.substring(7).trim()
+            : '';
+        const keyCandidate = (apiKeyHeader || bearerCandidate).trim();
 
-        // 1. Look up user by explicitly bound email
-        const [targetUser] = await this.db
-          .select({ id: users.id })
-          .from(users)
-          .where(eq(users.email, targetEmail))
-          .limit(1);
+        if (keyCandidate && timingSafeSecretEqual(keyCandidate, agentKey)) {
+          const targetEmail = (
+            this.configService.get<string>('LUNARIA_AGENT_USER_EMAIL') ||
+            process.env.LUNARIA_AGENT_USER_EMAIL ||
+            ''
+          )
+            .trim()
+            .toLowerCase();
 
-        if (targetUser) {
-          return targetUser.id;
-        }
+          let targetUser: UserRow | undefined;
+          if (targetEmail) {
+            const [found] = await this.db
+              .select()
+              .from(users)
+              .where(eq(users.email, targetEmail))
+              .limit(1);
+            targetUser = found;
+          } else if (process.env.NODE_ENV !== 'production') {
+            const [oldest] = await this.db
+              .select()
+              .from(users)
+              .orderBy(users.createdAt)
+              .limit(1);
+            targetUser = oldest;
+          }
 
-        // 2. Fallback to the primary account owner (oldest user)
-        const [primaryUser] = await this.db
-          .select({ id: users.id })
-          .from(users)
-          .orderBy(users.createdAt)
-          .limit(1);
-
-        if (primaryUser) {
-          return primaryUser.id;
+          if (!targetUser) {
+            throw new UnauthorizedException(
+              'Agent target user not configured or not found',
+            );
+          }
+          return this.toAuthenticatedUser(targetUser, 'agent_key');
         }
       }
     }
 
-    // 2. Try JWT Authorization Bearer header OR HttpOnly session cookie
-    const token = this.extractToken(authHeader, cookieHeader);
+    // 2. JWT Authorization Bearer header OR HttpOnly session cookie
+    const token = this.extractToken(authHeader, cookieHeader, parsedCookieToken);
     if (token) {
-      try {
-        const payload = this.verifyToken(token);
-        if (payload?.sub) {
-          return payload.sub;
+      const payload = this.verifyToken(token);
+      if (payload?.sub) {
+        const user = await this.getUser(payload.sub);
+        if (!user) {
+          throw new UnauthorizedException('User no longer exists');
         }
-      } catch (err: any) {
-        this.logger.warn(`Failed to verify token: ${err?.message || err}`);
+        return this.toAuthenticatedUser(user, 'jwt');
       }
     }
 
-    // 2. Strict Dev-Only bypass (ONLY when explicitly enabled in non-production environments)
+    // 3. Strict Dev-Only bypass (ONLY when explicitly enabled outside production and permitted by route)
     const allowDevBypass =
+      options.allowDevBypass !== false &&
       process.env.NODE_ENV !== 'production' &&
       this.configService.get<string>('ALLOW_DEV_AUTH_BYPASS') === 'true';
 
     if (allowDevBypass) {
+      const providedUserId =
+        (typeof req.body?.userId === 'string' && req.body.userId) ||
+        (typeof req.query?.userId === 'string' && req.query.userId) ||
+        getHeader(req, 'x-user-id');
+
       const isUuid = Boolean(
         providedUserId &&
-        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-          providedUserId,
-        ),
+          /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+            providedUserId,
+          ),
       );
 
+      let bypassUser: UserRow | null = null;
       if (isUuid && providedUserId) {
         this.logger.warn(
           `[DEV ONLY] Authenticating via unverified UUID parameter: ${providedUserId}`,
         );
-        return providedUserId;
+        bypassUser = await this.getUser(providedUserId);
       }
 
-      try {
-        const firstUser = await this.db
-          .select({ id: users.id })
+      if (!bypassUser) {
+        const [firstUser] = await this.db
+          .select()
           .from(users)
+          .orderBy(users.createdAt)
           .limit(1);
-        if (firstUser.length > 0) {
+        if (firstUser) {
           this.logger.warn(
-            `[DEV ONLY] Authenticating via database first-user fallback: ${firstUser[0].id}`,
+            `[DEV ONLY] Authenticating via database first-user fallback: ${firstUser.id}`,
           );
-          return firstUser[0].id;
+          bypassUser = firstUser;
         }
-      } catch (err) {
-        this.logger.warn(`Could not resolve fallback user: ${err}`);
+      }
+
+      if (bypassUser) {
+        return this.toAuthenticatedUser(bypassUser, 'dev_bypass');
       }
     }
 

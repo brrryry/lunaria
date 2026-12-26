@@ -1,0 +1,62 @@
+import {
+  Controller,
+  Get,
+  Inject,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { SkipThrottle } from '@nestjs/throttler';
+import { sql } from 'drizzle-orm';
+import { LunariaDb } from '@lunaria/db';
+import { DATABASE_TOKEN } from '../database/database.module.js';
+import { Public } from '../auth/auth.decorators.js';
+import { getWhitelistStatus } from '../auth/whitelist.util.js';
+
+@Controller('health')
+export class HealthController {
+  constructor(
+    @Inject(DATABASE_TOKEN)
+    private readonly db: LunariaDb,
+    private readonly configService: ConfigService,
+  ) {}
+
+  @Public()
+  @SkipThrottle()
+  @Get()
+  async checkHealth() {
+    const rawWhitelist =
+      this.configService.get<string>('AUTH_WHITELIST_EMAILS') || '';
+    const isProd = process.env.NODE_ENV === 'production';
+    const authWhitelist = getWhitelistStatus(rawWhitelist, isProd);
+
+    let dbUp = false;
+    try {
+      await Promise.race([
+        this.db.execute(sql`SELECT 1`),
+        new Promise((_, reject) =>
+          setTimeout(() => reject(new Error('DB health timeout')), 2000),
+        ),
+      ]);
+      dbUp = true;
+    } catch {
+      dbUp = false;
+    }
+
+    const payload = {
+      status: dbUp ? 'ok' : 'degraded',
+      service: 'lunaria-backend',
+      timestamp: new Date().toISOString(),
+      uptimeSeconds: Math.floor(process.uptime()),
+      checks: {
+        database: dbUp ? 'up' : 'down',
+        authWhitelist,
+      },
+    };
+
+    if (!dbUp) {
+      throw new ServiceUnavailableException(payload);
+    }
+
+    return payload;
+  }
+}

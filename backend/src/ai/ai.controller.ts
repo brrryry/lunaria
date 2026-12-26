@@ -3,15 +3,13 @@ import {
   Get,
   Post,
   Body,
-  Headers,
   Res,
   Req,
-  Query,
   HttpStatus,
 } from '@nestjs/common';
 import { Response, Request } from 'express';
 import { AiService, ChatMessage, StreamEvent } from './ai.service.js';
-import { AuthService } from '../auth/auth.service.js';
+import { CurrentUserId } from '../auth/auth.decorators.js';
 
 interface ChatDto {
   message: string;
@@ -20,10 +18,7 @@ interface ChatDto {
 
 @Controller('ai')
 export class AiController {
-  constructor(
-    private readonly aiService: AiService,
-    private readonly authService: AuthService,
-  ) {}
+  constructor(private readonly aiService: AiService) {}
 
   @Get('status')
   getStatus() {
@@ -32,29 +27,11 @@ export class AiController {
 
   @Post('chat')
   async chat(
+    @CurrentUserId() userId: string,
     @Body() body: ChatDto,
     @Res() res: Response,
     @Req() req: Request,
-    @Query('userId') queryUserId?: string,
-    @Headers('x-user-id') headerUserId?: string,
-    @Headers('authorization') authHeader?: string,
-    @Headers('cookie') cookieHeader?: string,
   ) {
-    let userId: string;
-    try {
-      userId = await this.authService.resolveUserId(
-        queryUserId || headerUserId,
-        authHeader,
-        undefined,
-        cookieHeader,
-      );
-    } catch {
-      return res.status(HttpStatus.UNAUTHORIZED).json({
-        error: 'Unauthorized',
-        message: 'You must be signed in to use the AI Financial Copilot.',
-      });
-    }
-
     if (!body?.message?.trim()) {
       return res.status(HttpStatus.BAD_REQUEST).json({
         error: 'Bad Request',

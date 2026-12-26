@@ -3,23 +3,27 @@ import {
   Get,
   Post,
   Body,
-  Headers,
   Query,
   HttpStatus,
   HttpException,
   Inject,
 } from '@nestjs/common';
-import { AuthService } from '../auth/auth.service.js';
 import { TransactionsService } from '../transactions/transactions.service.js';
 import { BudgetService } from '../budget/budget.service.js';
 import { DATABASE_TOKEN } from '../database/database.module.js';
-import { LunariaDb, accounts, transactions } from '@lunaria/db';
-import { eq, and, gte, lte, desc } from 'drizzle-orm';
+import { LunariaDb, accounts } from '@lunaria/db';
+import { eq, and } from 'drizzle-orm';
+import {
+  AllowAgentKey,
+  AuthenticatedUser,
+  CurrentUser,
+  CurrentUserId,
+} from '../auth/auth.decorators.js';
 
+@AllowAgentKey()
 @Controller('agent')
 export class AgentController {
   constructor(
-    private readonly authService: AuthService,
     private readonly transactionsService: TransactionsService,
     private readonly budgetService: BudgetService,
     @Inject(DATABASE_TOKEN)
@@ -27,49 +31,17 @@ export class AgentController {
   ) {}
 
   /**
-   * Helper to verify authentication for OpenClaw / external agents.
-   */
-  private async authenticateAgent(
-    authHeader?: string,
-    apiKeyHeader?: string,
-    queryUserId?: string,
-  ): Promise<string> {
-    try {
-      return await this.authService.resolveUserId(
-        queryUserId,
-        authHeader,
-        apiKeyHeader,
-      );
-    } catch {
-      throw new HttpException(
-        {
-          error: 'Unauthorized',
-          message:
-            'Invalid or missing agent credentials. Provide x-api-key or Authorization: Bearer <LUNARIA_AGENT_API_KEY>.',
-        },
-        HttpStatus.UNAUTHORIZED,
-      );
-    }
-  }
-
-  /**
    * Health / Discovery endpoint for OpenClaw.
    */
   @Get('info')
-  async getAgentInfo(
-    @Headers('authorization') authHeader?: string,
-    @Headers('x-api-key') apiKeyHeader?: string,
-  ) {
-    const userId = await this.authenticateAgent(authHeader, apiKeyHeader);
-    const user = await this.authService.getUser(userId);
-
+  async getAgentInfo(@CurrentUser() user: AuthenticatedUser) {
     return {
       status: 'online',
       platform: 'Lunaria Financial Intelligence',
       user: {
-        name: user?.fullName || 'Lunaria User',
-        email: user?.email,
-        currency: user?.currency || 'USD',
+        name: user.fullName || 'Lunaria User',
+        email: user.email,
+        currency: user.currency || 'USD',
       },
       availableEndpoints: [
         'GET /api/agent/overview',
@@ -77,6 +49,7 @@ export class AgentController {
         'GET /api/agent/budget?month=YYYY-MM',
         'GET /api/agent/briefing',
         'POST /api/agent/categorize',
+        'POST /api/agent/budget',
       ],
     };
   }
@@ -85,12 +58,7 @@ export class AgentController {
    * Complete Net Worth & Account Overview.
    */
   @Get('overview')
-  async getOverview(
-    @Headers('authorization') authHeader?: string,
-    @Headers('x-api-key') apiKeyHeader?: string,
-  ) {
-    const userId = await this.authenticateAgent(authHeader, apiKeyHeader);
-
+  async getOverview(@CurrentUserId() userId: string) {
     const userAccounts = await this.db
       .select()
       .from(accounts)
@@ -143,15 +111,12 @@ export class AgentController {
    */
   @Get('transactions')
   async getTransactions(
+    @CurrentUserId() userId: string,
     @Query('days') days?: string,
     @Query('limit') limit?: string,
     @Query('category') category?: string,
     @Query('search') search?: string,
-    @Headers('authorization') authHeader?: string,
-    @Headers('x-api-key') apiKeyHeader?: string,
   ) {
-    const userId = await this.authenticateAgent(authHeader, apiKeyHeader);
-
     let startDate: string | undefined;
     if (days && parseInt(days, 10) > 0) {
       const d = new Date();
@@ -186,11 +151,9 @@ export class AgentController {
    */
   @Get('budget')
   async getBudget(
+    @CurrentUserId() userId: string,
     @Query('month') month?: string,
-    @Headers('authorization') authHeader?: string,
-    @Headers('x-api-key') apiKeyHeader?: string,
   ) {
-    const userId = await this.authenticateAgent(authHeader, apiKeyHeader);
     const summary = await this.budgetService.getMonthlyBudget(userId, month);
 
     return {
@@ -212,16 +175,10 @@ export class AgentController {
   }
 
   /**
-   * Ready-to-Send Daily Briefing Text (ideal for Telegram/Discord/WhatsApp agent pushes).
+   * Ready-to-Send Daily Briefing Text.
    */
   @Get('briefing')
-  async getBriefing(
-    @Headers('authorization') authHeader?: string,
-    @Headers('x-api-key') apiKeyHeader?: string,
-  ) {
-    const userId = await this.authenticateAgent(authHeader, apiKeyHeader);
-
-    // Fetch Overview
+  async getBriefing(@CurrentUserId() userId: string) {
     const userAccounts = await this.db
       .select()
       .from(accounts)
@@ -239,7 +196,6 @@ export class AgentController {
     }
     const netWorth = totalCash + totalInvestments - totalDebt;
 
-    // Fetch Recent 48h transactions
     const twoDaysAgo = new Date();
     twoDaysAgo.setDate(twoDaysAgo.getDate() - 2);
     const recentTx = await this.transactionsService.getTransactions(userId, {
@@ -251,7 +207,6 @@ export class AgentController {
       .filter((t) => Number(t.amount) > 0)
       .reduce((sum, t) => sum + Number(t.amount), 0);
 
-    // Fetch Budget
     const currentMonth = new Date().toISOString().substring(0, 7);
     const budget = await this.budgetService.getMonthlyBudget(userId, currentMonth);
 
@@ -283,6 +238,7 @@ export class AgentController {
    */
   @Post('categorize')
   async categorize(
+    @CurrentUserId() userId: string,
     @Body()
     body: {
       transactionId: string;
@@ -290,11 +246,7 @@ export class AgentController {
       subCategory?: string;
       applyToMerchant?: boolean;
     },
-    @Headers('authorization') authHeader?: string,
-    @Headers('x-api-key') apiKeyHeader?: string,
   ) {
-    const userId = await this.authenticateAgent(authHeader, apiKeyHeader);
-
     if (!body?.transactionId || !body?.category) {
       throw new HttpException(
         { error: 'Bad Request', message: 'transactionId and category are required.' },
@@ -324,6 +276,7 @@ export class AgentController {
    */
   @Post('budget')
   async setBudget(
+    @CurrentUserId() userId: string,
     @Body()
     body: {
       month: string;
@@ -333,11 +286,7 @@ export class AgentController {
       type?: 'income' | 'expense';
       adjustFuture?: boolean;
     },
-    @Headers('authorization') authHeader?: string,
-    @Headers('x-api-key') apiKeyHeader?: string,
   ) {
-    const userId = await this.authenticateAgent(authHeader, apiKeyHeader);
-
     if (!body?.month) {
       throw new HttpException(
         { error: 'Bad Request', message: 'month in YYYY-MM format is required.' },

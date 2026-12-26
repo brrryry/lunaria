@@ -26,7 +26,7 @@ Lunaria is a self-hosted personal finance and wealth intelligence web applicatio
   - Historical portfolio performance and live ticker quotes powered by Polygon.io.
 - **AI Financial Copilot (`⌘K`)**:
   - Slide-over conversational assistant powered by Google Gemini (`gemini-2.5-flash`) with function-calling tools over your live accounts, transactions, budgets, recurring bills, and net worth.
-  - Multi-conversation history and headless API endpoints (`/api/ai/agent/*`) for external autonomous agents (e.g., OpenClaw).
+  - Multi-conversation history and headless API endpoints (`/api/agent/*`) for external autonomous agents (e.g., OpenClaw).
 - **Multi-Channel Alerts & Notifications**:
   - Real-time evaluation for budget thresholds, large transactions, upcoming recurring bills, and disconnected bank items.
   - Delivery via in-app notification center, **Resend** transactional emails, and **VAPID Web Push** notifications.
@@ -139,7 +139,7 @@ pnpm dev
 | `VAPID_PUBLIC_KEY` | Web Push VAPID public key (`npx web-push generate-vapid-keys`) | — |
 | `VAPID_PRIVATE_KEY` | Web Push VAPID private key | — |
 | `NEXT_PUBLIC_VAPID_PUBLIC_KEY` | Web Push VAPID public key exposed to the browser | — |
-| `LUNARIA_AGENT_API_KEY` | Optional static bearer key for `/api/ai/agent/*` endpoints | — |
+| `LUNARIA_AGENT_API_KEY` | Optional static bearer key for `/api/agent/*` endpoints | — |
 | `LUNARIA_AGENT_USER_EMAIL` | Target user email for headless agent queries | `you@example.com` |
 
 ---

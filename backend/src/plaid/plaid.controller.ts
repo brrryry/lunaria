@@ -6,76 +6,41 @@ import {
   Headers,
   Param,
   Post,
-  Query,
   Req,
   BadRequestException,
 } from '@nestjs/common';
 import { PlaidService } from './plaid.service.js';
-import { AuthService } from '../auth/auth.service.js';
+import type { CreateManualRecurringDto } from '@lunaria/types';
+import { CurrentUserId, Public } from '../auth/auth.decorators.js';
 
 @Controller('plaid')
 export class PlaidController {
-  constructor(
-    private readonly plaidService: PlaidService,
-    private readonly authService: AuthService,
-  ) {}
+  constructor(private readonly plaidService: PlaidService) {}
 
   @Post('create-link-token')
-  async createLinkToken(
-    @Body('userId') bodyUserId?: string,
-    @Query('userId') queryUserId?: string,
-    @Headers('x-user-id') headerUserId?: string,
-    @Headers('authorization') authHeader?: string,
-    @Headers('cookie') cookieHeader?: string,
-  ) {
-    const userId = await this.authService.resolveUserId(
-      bodyUserId || queryUserId || headerUserId,
-      authHeader,
-      undefined,
-      cookieHeader,
-    );
+  async createLinkToken(@CurrentUserId() userId: string) {
     return this.plaidService.createLinkToken(userId);
   }
 
   @Post('create-update-link-token/:itemId')
   async createUpdateLinkToken(
+    @CurrentUserId() userId: string,
     @Param('itemId') itemId: string,
-    @Body('userId') bodyUserId?: string,
-    @Query('userId') queryUserId?: string,
-    @Headers('x-user-id') headerUserId?: string,
-    @Headers('authorization') authHeader?: string,
-    @Headers('cookie') cookieHeader?: string,
   ) {
-    const userId = await this.authService.resolveUserId(
-      bodyUserId || queryUserId || headerUserId,
-      authHeader,
-      undefined,
-      cookieHeader,
-    );
     return this.plaidService.createUpdateLinkToken(userId, itemId);
   }
 
   @Post('update-mode-success/:itemId')
   async updateModeSuccess(
+    @CurrentUserId() userId: string,
     @Param('itemId') itemId: string,
-    @Body('userId') bodyUserId?: string,
-    @Query('userId') queryUserId?: string,
-    @Headers('x-user-id') headerUserId?: string,
-    @Headers('authorization') authHeader?: string,
-    @Headers('cookie') cookieHeader?: string,
   ) {
-    const userId = await this.authService.resolveUserId(
-      bodyUserId || queryUserId || headerUserId,
-      authHeader,
-      undefined,
-      cookieHeader,
-    );
     return this.plaidService.resolveUpdateModeSuccess(userId, itemId);
   }
 
   @Post('exchange-public-token')
   async exchangePublicToken(
-    @Body('userId') bodyUserId?: string,
+    @CurrentUserId() userId: string,
     @Body('publicToken') publicToken?: string,
     @Body('metadata')
     metadata?: {
@@ -89,17 +54,7 @@ export class PlaidController {
         subtype?: string;
       }>;
     },
-    @Query('userId') queryUserId?: string,
-    @Headers('x-user-id') headerUserId?: string,
-    @Headers('authorization') authHeader?: string,
-    @Headers('cookie') cookieHeader?: string,
   ) {
-    const userId = await this.authService.resolveUserId(
-      bodyUserId || queryUserId || headerUserId,
-      authHeader,
-      undefined,
-      cookieHeader,
-    );
     return this.plaidService.exchangePublicToken(
       userId,
       publicToken || '',
@@ -108,54 +63,24 @@ export class PlaidController {
   }
 
   @Get('items')
-  async getItems(
-    @Query('userId') queryUserId?: string,
-    @Headers('x-user-id') headerUserId?: string,
-    @Headers('authorization') authHeader?: string,
-    @Headers('cookie') cookieHeader?: string,
-  ) {
-    const userId = await this.authService.resolveUserId(
-      queryUserId || headerUserId,
-      authHeader,
-      undefined,
-      cookieHeader,
-    );
+  async getItems(@CurrentUserId() userId: string) {
     return this.plaidService.getItems(userId);
   }
 
   @Delete('items/:id')
   async removeItem(
+    @CurrentUserId() userId: string,
     @Param('id') id: string,
-    @Query('userId') queryUserId?: string,
-    @Headers('x-user-id') headerUserId?: string,
-    @Headers('authorization') authHeader?: string,
-    @Headers('cookie') cookieHeader?: string,
   ) {
-    const userId = await this.authService.resolveUserId(
-      queryUserId || headerUserId,
-      authHeader,
-      undefined,
-      cookieHeader,
-    );
     return this.plaidService.removeItem(id, userId);
   }
 
   @Post('sync')
-  async syncAll(
-    @Query('userId') queryUserId?: string,
-    @Headers('x-user-id') headerUserId?: string,
-    @Headers('authorization') authHeader?: string,
-    @Headers('cookie') cookieHeader?: string,
-  ) {
-    const userId = await this.authService.resolveUserId(
-      queryUserId || headerUserId,
-      authHeader,
-      undefined,
-      cookieHeader,
-    );
+  async syncAll(@CurrentUserId() userId: string) {
     return this.plaidService.syncAllItems(userId);
   }
 
+  @Public()
   @Post('webhook')
   async handleWebhook(
     @Req() req: any,
@@ -170,37 +95,16 @@ export class PlaidController {
   }
 
   @Get('recurring')
-  async getRecurring(
-    @Query('userId') queryUserId?: string,
-    @Headers('x-user-id') headerUserId?: string,
-    @Headers('authorization') authHeader?: string,
-    @Headers('cookie') cookieHeader?: string,
-  ) {
-    const userId = await this.authService.resolveUserId(
-      queryUserId || headerUserId,
-      authHeader,
-      undefined,
-      cookieHeader,
-    );
+  async getRecurring(@CurrentUserId() userId: string) {
     return this.plaidService.getRecurringTransactions(userId);
   }
 
   @Post('recurring/dismiss')
   async dismissRecurring(
+    @CurrentUserId() userId: string,
     @Body('streamId') streamId: string,
     @Body('merchantName') merchantName?: string,
-    @Body('userId') bodyUserId?: string,
-    @Query('userId') queryUserId?: string,
-    @Headers('x-user-id') headerUserId?: string,
-    @Headers('authorization') authHeader?: string,
-    @Headers('cookie') cookieHeader?: string,
   ) {
-    const userId = await this.authService.resolveUserId(
-      bodyUserId || queryUserId || headerUserId,
-      authHeader,
-      undefined,
-      cookieHeader,
-    );
     if (!streamId) {
       throw new BadRequestException('streamId is required');
     }
@@ -209,23 +113,28 @@ export class PlaidController {
 
   @Post('recurring/restore')
   async restoreRecurring(
+    @CurrentUserId() userId: string,
     @Body('streamId') streamId: string,
-    @Body('userId') bodyUserId?: string,
-    @Query('userId') queryUserId?: string,
-    @Headers('x-user-id') headerUserId?: string,
-    @Headers('authorization') authHeader?: string,
-    @Headers('cookie') cookieHeader?: string,
   ) {
-    const userId = await this.authService.resolveUserId(
-      bodyUserId || queryUserId || headerUserId,
-      authHeader,
-      undefined,
-      cookieHeader,
-    );
     if (!streamId) {
       throw new BadRequestException('streamId is required');
     }
     return this.plaidService.restoreRecurringStream(userId, streamId);
   }
-}
 
+  @Post('recurring/manual')
+  async createManualRecurring(
+    @CurrentUserId() userId: string,
+    @Body() dto: CreateManualRecurringDto,
+  ) {
+    return this.plaidService.createManualRecurring(userId, dto);
+  }
+
+  @Delete('recurring/manual/:id')
+  async deleteManualRecurring(
+    @CurrentUserId() userId: string,
+    @Param('id') id: string,
+  ) {
+    return this.plaidService.deleteManualRecurring(userId, id);
+  }
+}

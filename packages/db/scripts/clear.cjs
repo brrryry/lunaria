@@ -5,22 +5,46 @@ const net = require('net');
 
 const envPath = path.resolve(__dirname, '../../../.env');
 
-// Parse .env if variables not set
-const envVars = {};
-if (fs.existsSync(envPath)) {
-  const content = fs.readFileSync(envPath, 'utf8');
-  for (const line of content.split('\n')) {
+function loadEnvFile(filePath) {
+  const envVars = {};
+  if (!fs.existsSync(filePath)) return envVars;
+  const content = fs.readFileSync(filePath, 'utf8');
+  for (const line of content.split(/\r?\n/)) {
     const trimmed = line.trim();
     if (!trimmed || trimmed.startsWith('#')) continue;
-    const [key, ...rest] = trimmed.split('=');
-    envVars[key.trim()] = rest.join('=').trim().replace(/(^['"]|['"]$)/g, '');
+    const eqIdx = trimmed.indexOf('=');
+    if (eqIdx === -1) continue;
+    const key = trimmed.slice(0, eqIdx).trim();
+    const val = trimmed.slice(eqIdx + 1).trim().replace(/(^['"]|['"]$)/g, '');
+    envVars[key] = val;
   }
+  return envVars;
 }
+
+const seedDataModulePath = path.resolve(__dirname, '../dist/seed-data.js');
+if (!fs.existsSync(seedDataModulePath)) {
+  console.error(
+    '❌ @lunaria/db is not built yet. Run "pnpm --filter @lunaria/types build && pnpm --filter @lunaria/db build" first.',
+  );
+  process.exit(1);
+}
+
+const { assertSafeSeedTarget } = require(seedDataModulePath);
+const { SYSTEM_DEFAULT_CATEGORIES } = require('@lunaria/types');
+
+const envVars = loadEnvFile(envPath);
+const allowRemote =
+  process.argv.includes('--allow-remote') || process.env.ALLOW_REMOTE_SEED === 'true';
 
 const dbUrl =
   process.env.DATABASE_URL ||
   envVars.DATABASE_URL ||
   'postgresql://postgres:postgres@localhost:5432/lunaria';
+
+assertSafeSeedTarget(dbUrl, {
+  nodeEnv: process.env.NODE_ENV,
+  allowRemote,
+});
 
 const redisHost =
   process.env.REDIS_HOST || envVars.REDIS_HOST || 'localhost';
@@ -31,9 +55,15 @@ const redisPort = parseInt(
 
 const sql = postgres(dbUrl);
 
-// Flushes Redis using zero-dependency raw TCP socket
 function flushRedis(host, port) {
   return new Promise((resolve) => {
+    const isLoopback = host === 'localhost' || host === '127.0.0.1' || host === '::1';
+    if (!isLoopback && !allowRemote) {
+      console.log(`   ℹ️ Skipped remote Redis at ${host}:${port} (non-loopback)`);
+      resolve(false);
+      return;
+    }
+
     const client = net.createConnection({ host, port }, () => {
       client.write('*1\r\n$8\r\nFLUSHALL\r\nQUIT\r\n');
     });
@@ -55,47 +85,38 @@ function flushRedis(host, port) {
   });
 }
 
-const DEFAULT_CATEGORIES = [
-  { name: 'Rent & Mortgage', group: 'Living Expenses', color: '#6366f1', icon: 'home', isSystem: true },
-  { name: 'Utilities', group: 'Living Expenses', color: '#0ea5e9', icon: 'zap', isSystem: true },
-  { name: 'Groceries', group: 'Food & Lifestyle', color: '#10b981', icon: 'shopping-cart', isSystem: true },
-  { name: 'Dining & Restaurants', group: 'Food & Lifestyle', color: '#f59e0b', icon: 'utensils', isSystem: true },
-  { name: 'Shopping & Electronics', group: 'Discretionary', color: '#ec4899', icon: 'tag', isSystem: true },
-  { name: 'Travel & Transport', group: 'Discretionary', color: '#8b5cf6', icon: 'plane', isSystem: true },
-  { name: 'Entertainment & Streaming', group: 'Discretionary', color: '#06b6d4', icon: 'tv', isSystem: true },
-  { name: 'Health & Medical', group: 'Living Expenses', color: '#ef4444', icon: 'heart-pulse', isSystem: true },
-  { name: 'Paycheck / Income', group: 'Income', color: '#34d399', icon: 'wallet', isSystem: true },
-  { name: 'Investments & Transfers', group: 'Financial', color: '#a855f7', icon: 'trending-up', isSystem: true },
-];
-
 async function clear() {
   console.log('\n========================================================');
-  console.log('🧹 LUNARIA: Resetting Database & Redis Queues from Scratch');
+  console.log('🧹 LUNARIA: Resetting Local Database from Scratch');
   console.log('========================================================\n');
 
-  // 1. PostgreSQL Database Purge
   console.log('📦 1. Purging PostgreSQL Database:');
   const txCount = await sql`DELETE FROM transactions RETURNING id;`;
+  const invTxCount = await sql`DELETE FROM investment_transactions RETURNING id;`;
+  const portSnapCount = await sql`DELETE FROM portfolio_snapshots RETURNING id;`;
   const holdCount = await sql`DELETE FROM security_holdings RETURNING id;`;
-  const snapCount = await sql`DELETE FROM price_snapshots RETURNING time;`;
+  const snapCount = await sql`DELETE FROM price_snapshots RETURNING id;`;
   const accCount = await sql`DELETE FROM accounts RETURNING id;`;
   const itemCount = await sql`DELETE FROM plaid_items RETURNING id;`;
+  const budgetCount = await sql`DELETE FROM category_budgets RETURNING id;`;
+  const manualRecCount = await sql`DELETE FROM manual_recurring_streams RETURNING id;`;
+  await sql`DELETE FROM user_recurring_exclusions;`;
+  const notifCount = await sql`DELETE FROM notifications RETURNING id;`;
+  await sql`DELETE FROM notification_preferences;`;
+  await sql`DELETE FROM user_widgets;`;
   const auditCount = await sql`DELETE FROM audit_logs RETURNING id;`;
   const customCatCount = await sql`DELETE FROM categories WHERE is_system = false RETURNING id;`;
   await sql`DELETE FROM user_category_exclusions;`;
   await sql`DELETE FROM category_rules;`;
 
-  console.log(`   ✓ Deleted ${txCount.length} transaction(s)`);
-  console.log(`   ✓ Deleted ${holdCount.length} security holding(s)`);
-  console.log(`   ✓ Deleted ${snapCount.length} price snapshot(s)`);
-  console.log(`   ✓ Deleted ${accCount.length} bank account(s)`);
-  console.log(`   ✓ Deleted ${itemCount.length} Plaid connection(s)`);
-  console.log(`   ✓ Deleted ${auditCount.length} audit log(s)`);
-  console.log(`   ✓ Deleted ${customCatCount.length} custom user category/categories`);
+  console.log(`   ✓ Deleted ${txCount.length} transaction(s), ${invTxCount.length} investment tx(s)`);
+  console.log(`   ✓ Deleted ${holdCount.length} holding(s), ${portSnapCount.length} portfolio snapshot(s), ${snapCount.length} price snapshot(s)`);
+  console.log(`   ✓ Deleted ${accCount.length} bank account(s), ${itemCount.length} institution item(s)`);
+  console.log(`   ✓ Deleted ${budgetCount.length} budget target(s), ${manualRecCount.length} manual recurring stream(s)`);
+  console.log(`   ✓ Deleted ${notifCount.length} notification(s), ${auditCount.length} audit log(s), ${customCatCount.length} custom category/categories`);
 
-  // Ensure system default categories exist
-  for (const cat of DEFAULT_CATEGORIES) {
-    const existing = await sql`SELECT id FROM categories WHERE name = ${cat.name} LIMIT 1;`;
+  for (const cat of SYSTEM_DEFAULT_CATEGORIES) {
+    const existing = await sql`SELECT id FROM categories WHERE name = ${cat.name} AND is_system = true LIMIT 1;`;
     if (existing.length === 0) {
       await sql`
         INSERT INTO categories (name, "group", color, icon, is_system)
@@ -103,19 +124,18 @@ async function clear() {
       `;
     }
   }
-  console.log('   ✓ Verified 10 system default categories');
+  console.log(`   ✓ Verified ${SYSTEM_DEFAULT_CATEGORIES.length} canonical system default categories`);
 
-  // 2. Redis Cache & Queue Purge
-  console.log('\n⚡ 2. Purging Redis Queues & Cache:');
+  console.log('\n⚡ 2. Purging Local Redis Cache (if present):');
   const redisSuccess = await flushRedis(redisHost, redisPort);
   if (redisSuccess) {
-    console.log(`   ✓ Flushed all Redis keys & BullMQ queues on ${redisHost}:${redisPort} (FLUSHALL)`);
+    console.log(`   ✓ Flushed Redis on ${redisHost}:${redisPort}`);
   } else {
-    console.log(`   ℹ️ Redis not reachable on ${redisHost}:${redisPort} (skipped)`);
+    console.log(`   ℹ️ Redis on ${redisHost}:${redisPort} not flushed`);
   }
 
   console.log('\n========================================================');
-  console.log('✅ COMPLETE: Database and queues are now clean & fresh.');
+  console.log('✅ COMPLETE: Local database is clean & fresh.');
   console.log('========================================================\n');
 
   await sql.end();
@@ -123,7 +143,7 @@ async function clear() {
 }
 
 clear().catch(async (err) => {
-  console.error('\n❌ Failed to clear database/redis:', err);
+  console.error('\n❌ Failed to clear database:', err);
   await sql.end();
   process.exit(1);
 });

@@ -9,20 +9,11 @@ import {
 } from '@lunaria/db';
 import { eq, or, isNull, and, desc, inArray } from 'drizzle-orm';
 import { DATABASE_TOKEN } from '../database/database.module.js';
-import type { CreateCategoryDto, UpdateCategoryDto } from '@lunaria/types';
-
-const SYSTEM_DEFAULTS = [
-  { name: 'Housing & Rent', group: 'Living Expenses', color: '#6366f1', icon: 'home' },
-  { name: 'Food & Dining', group: 'Food & Lifestyle', color: '#38bdf8', icon: 'coffee' },
-  { name: 'Groceries', group: 'Living Expenses', color: '#10b981', icon: 'shopping-cart' },
-  { name: 'Shopping & Tech', group: 'Discretionary', color: '#f43f5e', icon: 'laptop' },
-  { name: 'Auto & Transport', group: 'Living Expenses', color: '#fbbf24', icon: 'car' },
-  { name: 'Travel', group: 'Food & Lifestyle', color: '#a855f7', icon: 'plane' },
-  { name: 'Utilities & Bills', group: 'Living Expenses', color: '#14b8a6', icon: 'zap' },
-  { name: 'Entertainment', group: 'Discretionary', color: '#ec4899', icon: 'tv' },
-  { name: 'Direct Deposit / Income', group: 'Income', color: '#22c55e', icon: 'arrow-down-circle' },
-  { name: 'Savings & Investments', group: 'Financial', color: '#3b82f6', icon: 'trending-up' },
-];
+import {
+  SYSTEM_DEFAULT_CATEGORIES,
+  type CreateCategoryDto,
+  type UpdateCategoryDto,
+} from '@lunaria/types';
 
 @Injectable()
 export class CategoriesService {
@@ -39,7 +30,7 @@ export class CategoriesService {
       .limit(1);
 
     if (existing.length === 0) {
-      for (const cat of SYSTEM_DEFAULTS) {
+      for (const cat of SYSTEM_DEFAULT_CATEGORIES) {
         await this.db.insert(categories).values({
           name: cat.name,
           group: cat.group,

@@ -3,6 +3,7 @@ import postgres from 'postgres';
 import * as schema from './schema/index';
 
 export * from './schema/index';
+export * from './seed-data';
 
 export type LunariaDb = ReturnType<typeof createDbClient>;
 

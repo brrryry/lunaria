@@ -4,8 +4,6 @@ import { ConfigService } from '@nestjs/config';
 import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
 import { AppModule } from './app.module.js';
-import { AuditInterceptor } from './common/audit.interceptor.js';
-import { DATABASE_TOKEN } from './database/database.module.js';
 
 function validateProductionSecrets(configService: ConfigService, logger: Logger): void {
   if (process.env.NODE_ENV !== 'production') return;
@@ -99,15 +97,6 @@ async function bootstrap() {
 
   app.use(cookieParser());
 
-  // SEC-06: Extract HttpOnly cookie authentication token and seamlessly bridge to Authorization header
-  app.use((req: any, _res: any, next: any) => {
-    const cookieToken = req.cookies?.['lunaria_token'];
-    if (cookieToken && !req.headers['authorization']) {
-      req.headers['authorization'] = `Bearer ${cookieToken}`;
-    }
-    next();
-  });
-
   app.setGlobalPrefix('api');
 
   app.useGlobalPipes(
@@ -117,10 +106,6 @@ async function bootstrap() {
       forbidNonWhitelisted: true,
     }),
   );
-
-  // Global audit logging interceptor for sensitive queries
-  const db = app.get(DATABASE_TOKEN);
-  app.useGlobalInterceptors(new AuditInterceptor(db));
 
   await app.listen(port);
   logger.log(`Lunaria API Gateway listening on http://localhost:${port}/api`);
