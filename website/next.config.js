@@ -37,19 +37,46 @@ const nextConfig = {
 
   // SEC-11: Apply security headers to all responses from the Next.js server.
   async headers() {
+    const isProd = process.env.NODE_ENV === 'production';
+    const scriptSrc = isProd
+      ? "script-src 'self' 'unsafe-inline' https://cdn.plaid.com"
+      : "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.plaid.com";
+    const connectSrc = isProd
+      ? "connect-src 'self' https://*.plaid.com"
+      : "connect-src 'self' http://localhost:3001 http://127.0.0.1:3001 https://*.plaid.com";
+
+    const csp = [
+      "default-src 'self'",
+      scriptSrc,
+      "style-src 'self' 'unsafe-inline'",
+      "img-src 'self' data: https://lh3.googleusercontent.com https://plaid-merchant-logos.plaid.com https://plaid-counterparty-logos.plaid.com",
+      "font-src 'self' data:",
+      connectSrc,
+      "frame-src 'self' https://*.plaid.com",
+      "frame-ancestors 'none'",
+      "object-src 'none'",
+      "base-uri 'self'",
+    ].join('; ');
+
+    const headers = [
+      { key: 'Content-Security-Policy', value: csp },
+      { key: 'X-Frame-Options', value: 'DENY' },
+      { key: 'X-Content-Type-Options', value: 'nosniff' },
+      { key: 'Referrer-Policy', value: 'no-referrer' },
+      { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' },
+    ];
+
+    if (isProd) {
+      headers.push({
+        key: 'Strict-Transport-Security',
+        value: 'max-age=31536000; includeSubDomains; preload',
+      });
+    }
+
     return [
       {
         source: '/(.*)',
-        headers: [
-          // Prevent the app from being embedded in iframes (clickjacking protection)
-          { key: 'X-Frame-Options', value: 'DENY' },
-          // Prevent MIME-type sniffing
-          { key: 'X-Content-Type-Options', value: 'nosniff' },
-          // Do not send the Referer header — prevents JWT leakage via URL parameters
-          { key: 'Referrer-Policy', value: 'no-referrer' },
-          // Restrict browser feature access
-          { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' },
-        ],
+        headers,
       },
     ];
   },

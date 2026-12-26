@@ -17,10 +17,23 @@ import {
   ReceiptText,
   ShieldCheck,
   RefreshCw,
+  Check,
+  AlertCircle,
 } from 'lucide-react';
 
 const API_BASE =
   process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api';
+
+interface ProposedAction {
+  actionId: string;
+  tool: string;
+  summary: string;
+  endpoint: string;
+  method: 'PATCH' | 'PUT';
+  payload: Record<string, any>;
+  status: 'pending' | 'applying' | 'applied' | 'dismissed' | 'error';
+  error?: string;
+}
 
 interface Message {
   id: string;
@@ -28,6 +41,7 @@ interface Message {
   text: string;
   timestamp: string;
   activeTool?: string | null;
+  proposedActions?: ProposedAction[];
 }
 
 interface AiCopilotDrawerProps {
@@ -138,6 +152,92 @@ export const AiCopilotDrawer: React.FC<AiCopilotDrawerProps> = ({
     } catch { }
   };
 
+  const updateActionState = (
+    messageId: string,
+    actionId: string,
+    patch: Partial<ProposedAction>,
+  ) => {
+    setMessages((prev) =>
+      prev.map((m) =>
+        m.id === messageId
+          ? {
+              ...m,
+              proposedActions: (m.proposedActions || []).map((a) =>
+                a.actionId === actionId ? { ...a, ...patch } : a,
+              ),
+            }
+          : m,
+      ),
+    );
+  };
+
+  const handleConfirmAction = async (
+    messageId: string,
+    action: ProposedAction,
+  ) => {
+    if (!action.endpoint.startsWith('/') || action.endpoint.startsWith('//')) {
+      updateActionState(messageId, action.actionId, {
+        status: 'error',
+        error: 'Invalid action endpoint.',
+      });
+      return;
+    }
+
+    updateActionState(messageId, action.actionId, {
+      status: 'applying',
+      error: undefined,
+    });
+
+    try {
+      const res = await fetch(`${API_BASE}${action.endpoint}`, {
+        method: action.method,
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(action.payload),
+      });
+
+      if (!res.ok) {
+        let errorMessage = 'Failed to apply action.';
+        try {
+          const data = await res.json();
+          if (data?.message) {
+            errorMessage = Array.isArray(data.message)
+              ? data.message.join(', ')
+              : data.message;
+          }
+        } catch { }
+        updateActionState(messageId, action.actionId, {
+          status: 'error',
+          error: errorMessage,
+        });
+        return;
+      }
+
+      updateActionState(messageId, action.actionId, { status: 'applied' });
+      if (typeof window !== 'undefined') {
+        if (action.tool === 'categorize_transaction') {
+          window.dispatchEvent(new CustomEvent('lunaria:transactions_updated'));
+        } else if (
+          action.tool === 'update_budget_target' ||
+          action.tool === 'set_monthly_budget'
+        ) {
+          window.dispatchEvent(new CustomEvent('lunaria:budget_updated'));
+        }
+      }
+    } catch (err: any) {
+      updateActionState(messageId, action.actionId, {
+        status: 'error',
+        error: err?.message || 'Network error while applying action.',
+      });
+    }
+  };
+
+  const handleDismissAction = (messageId: string, actionId: string) => {
+    updateActionState(messageId, actionId, { status: 'dismissed' });
+  };
+
   const handleSendMessage = async (textToSend?: string) => {
     const messageContent = (textToSend || input).trim();
     if (!messageContent || isLoading) return;
@@ -186,16 +286,10 @@ export const AiCopilotDrawer: React.FC<AiCopilotDrawerProps> = ({
         text: m.text,
       }));
 
-      const token =
-        typeof window !== 'undefined'
-          ? localStorage.getItem('lunaria_token')
-          : null;
-
       const res = await fetch(`${API_BASE}/ai/chat`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
         credentials: 'include',
         signal: controller.signal,
@@ -226,6 +320,7 @@ export const AiCopilotDrawer: React.FC<AiCopilotDrawerProps> = ({
       const reader = res.body?.getReader();
       const decoder = new TextDecoder();
       let streamedText = '';
+      let receivedProposedAction = false;
 
       if (reader) {
         let buffer = '';
@@ -247,13 +342,32 @@ export const AiCopilotDrawer: React.FC<AiCopilotDrawerProps> = ({
                   setActiveTool(event.message || `Running ${event.tool}...`);
                 } else if (event.type === 'tool_end') {
                   setActiveTool(null);
-                  if (typeof window !== 'undefined') {
-                    if (event.tool === 'set_monthly_budget' || event.tool === 'update_budget_target') {
-                      window.dispatchEvent(new CustomEvent('lunaria:budget_updated'));
-                    } else if (event.tool === 'categorize_transaction') {
-                      window.dispatchEvent(new CustomEvent('lunaria:transactions_updated'));
-                    }
-                  }
+                } else if (
+                  event.type === 'proposed_action' &&
+                  event.actionId &&
+                  event.endpoint &&
+                  (event.method === 'PATCH' || event.method === 'PUT')
+                ) {
+                  receivedProposedAction = true;
+                  const proposed: ProposedAction = {
+                    actionId: event.actionId,
+                    tool: event.tool,
+                    summary: event.summary,
+                    endpoint: event.endpoint,
+                    method: event.method,
+                    payload: event.payload || {},
+                    status: 'pending',
+                  };
+                  setMessages((prev) =>
+                    prev.map((m) =>
+                      m.id === assistantMsgId
+                        ? {
+                            ...m,
+                            proposedActions: [...(m.proposedActions || []), proposed],
+                          }
+                        : m,
+                    ),
+                  );
                 } else if (event.type === 'chunk' && event.text) {
                   setActiveTool(null);
                   streamedText += event.text;
@@ -277,7 +391,7 @@ export const AiCopilotDrawer: React.FC<AiCopilotDrawerProps> = ({
         }
       }
 
-      if (!streamedText.trim()) {
+      if (!streamedText.trim() && !receivedProposedAction) {
         setMessages((prev) =>
           prev.map((m) =>
             m.id === assistantMsgId && !m.text.trim()
@@ -484,13 +598,85 @@ export const AiCopilotDrawer: React.FC<AiCopilotDrawerProps> = ({
                     ) : (
                       <div className="prose prose-sm dark:prose-invert max-w-none prose-p:my-1.5 prose-headings:my-2 prose-ul:my-1.5 prose-li:my-0.5 prose-table:my-2">
                         {m.text ? (
-                          <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                          <ReactMarkdown
+                            remarkPlugins={[remarkGfm]}
+                            components={{
+                              img: () => null,
+                              a: ({ href, children }) => (
+                                <a
+                                  href={href}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                >
+                                  {children}
+                                </a>
+                              ),
+                            }}
+                          >
                             {m.text}
                           </ReactMarkdown>
-                        ) : (
+                        ) : !m.proposedActions?.length ? (
                           <div className="flex items-center gap-2 text-slate-400 py-1">
                             <Loader2 className="w-4 h-4 animate-spin text-purple-500" />
                             <span className="text-xs">Thinking...</span>
+                          </div>
+                        ) : null}
+                        {m.proposedActions && m.proposedActions.length > 0 && (
+                          <div className="mt-3 space-y-2 not-prose">
+                            {m.proposedActions.map((action) => (
+                              <div
+                                key={action.actionId}
+                                className="rounded-xl border border-purple-500/30 bg-white dark:bg-[#0c0f17] p-3 text-xs"
+                              >
+                                <p className="font-medium text-slate-800 dark:text-slate-100 leading-snug">
+                                  {action.summary}
+                                </p>
+                                {action.status === 'error' && action.error && (
+                                  <div className="mt-1.5 flex items-center gap-1.5 text-rose-600 dark:text-rose-400">
+                                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                                    <span>{action.error}</span>
+                                  </div>
+                                )}
+                                <div className="mt-2.5 flex items-center gap-2">
+                                  {action.status === 'applied' ? (
+                                    <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-medium">
+                                      <Check className="w-3.5 h-3.5" />
+                                      Applied
+                                    </span>
+                                  ) : action.status === 'dismissed' ? (
+                                    <span className="text-slate-400 font-medium">
+                                      Dismissed
+                                    </span>
+                                  ) : (
+                                    <>
+                                      <button
+                                        type="button"
+                                        disabled={action.status === 'applying'}
+                                        onClick={() =>
+                                          handleConfirmAction(m.id, action)
+                                        }
+                                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-purple-600 hover:bg-purple-500 text-white font-medium disabled:opacity-50"
+                                      >
+                                        {action.status === 'applying' && (
+                                          <Loader2 className="w-3 h-3 animate-spin" />
+                                        )}
+                                        Confirm
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={action.status === 'applying'}
+                                        onClick={() =>
+                                          handleDismissAction(m.id, action.actionId)
+                                        }
+                                        className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 font-medium disabled:opacity-50"
+                                      >
+                                        Dismiss
+                                      </button>
+                                    </>
+                                  )}
+                                </div>
+                              </div>
+                            ))}
                           </div>
                         )}
                       </div>
