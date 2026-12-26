@@ -32,6 +32,9 @@ self.addEventListener('push', function (event) {
 function resolveSafeNotificationUrl(rawUrl, origin) {
   try {
     const candidate = typeof rawUrl === 'string' && rawUrl ? rawUrl : '/';
+    if (candidate.includes('\\')) {
+      return origin + '/';
+    }
     const resolved = new URL(candidate, origin);
     if (
       (resolved.protocol === 'http:' || resolved.protocol === 'https:') &&
