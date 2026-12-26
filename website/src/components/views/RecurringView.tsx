@@ -22,6 +22,10 @@ import {
   Trash2,
   Download,
   Plus,
+  Pencil,
+  Check,
+  X,
+  ArrowUpRight,
 } from 'lucide-react';
 import { downloadCsv } from '@/lib/exportCsv';
 import {
@@ -35,14 +39,14 @@ interface RecurringViewProps {
   accounts?: any[];
 }
 
-const API_BASE =
-  process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api';
+import { API_BASE } from '@/lib/api';
 
 const FREQUENCY_LABELS: Record<RecurringFrequency, string> = {
   WEEKLY: 'Weekly',
   BIWEEKLY: 'Bi-Weekly',
   SEMI_MONTHLY: 'Semi-Monthly',
   MONTHLY: 'Monthly',
+  QUARTERLY: 'Quarterly',
   ANNUALLY: 'Annually',
   UNKNOWN: 'Irregular',
 };
@@ -63,6 +67,11 @@ export const RecurringView: React.FC<RecurringViewProps> = () => {
   const [manualCategory, setManualCategory] = useState<string>('');
   const [manualLastDate, setManualLastDate] = useState<string>(() => new Date().toISOString().split('T')[0]);
   const [isSubmittingManual, setIsSubmittingManual] = useState<boolean>(false);
+  const [editingStreamId, setEditingStreamId] = useState<string | null>(null);
+  const [editCategory, setEditCategory] = useState<string>('');
+  const [editFrequency, setEditFrequency] = useState<RecurringFrequency>('MONTHLY');
+  const [editAmount, setEditAmount] = useState<string>('');
+  const [isSavingOverride, setIsSavingOverride] = useState<boolean>(false);
 
   const getHeaders = () => {
     const token =
@@ -75,10 +84,13 @@ export const RecurringView: React.FC<RecurringViewProps> = () => {
     };
   };
 
-  const fetchRecurring = useCallback(async (showLoading = true) => {
+  const fetchRecurring = useCallback(async (showLoading = true, forceRefresh = false) => {
     try {
       if (showLoading) setIsLoading(true);
-      const res = await fetch(`${API_BASE}/plaid/recurring`, {
+      const url = forceRefresh
+        ? `${API_BASE}/plaid/recurring?refresh=true`
+        : `${API_BASE}/plaid/recurring`;
+      const res = await fetch(url, {
         headers: getHeaders(),
         credentials: 'include',
       });
@@ -93,6 +105,48 @@ export const RecurringView: React.FC<RecurringViewProps> = () => {
       setIsSyncing(false);
     }
   }, []);
+
+  const startEditStream = (stream: RecurringStreamItem) => {
+    setEditingStreamId(stream.id);
+    setEditCategory(stream.category || '');
+    setEditFrequency(stream.frequency);
+    setEditAmount(String(stream.lastAmount || stream.averageAmount || ''));
+  };
+
+  const handleSaveOverride = async (stream: RecurringStreamItem) => {
+    try {
+      setIsSavingOverride(true);
+      const parsedAmount = parseFloat(editAmount);
+      const res = await fetch(`${API_BASE}/plaid/recurring/override`, {
+        method: 'PUT',
+        headers: getHeaders(),
+        credentials: 'include',
+        body: JSON.stringify({
+          streamId: stream.id,
+          merchantName: stream.merchantName || stream.description,
+          category: editCategory.trim() || undefined,
+          frequency: editFrequency,
+          expectedAmount:
+            Number.isFinite(parsedAmount) && parsedAmount > 0
+              ? parsedAmount
+              : undefined,
+          confirmed: true,
+        }),
+      });
+      if (res.ok) {
+        setEditingStreamId(null);
+        setToastMessage({
+          text: `Saved recurring settings for "${stream.merchantName || stream.description}".`,
+          type: 'success',
+        });
+        await fetchRecurring(false);
+      }
+    } catch (err) {
+      console.error('Failed to save recurring override:', err);
+    } finally {
+      setIsSavingOverride(false);
+    }
+  };
 
   useEffect(() => {
     fetchRecurring();
@@ -281,12 +335,28 @@ export const RecurringView: React.FC<RecurringViewProps> = () => {
         return item.lastAmount * 2;
       case 'MONTHLY':
         return item.lastAmount;
+      case 'QUARTERLY':
+        return item.lastAmount / 3;
       case 'ANNUALLY':
         return item.lastAmount / 12;
       default:
         return item.lastAmount;
     }
   };
+
+  const upcomingBills = useMemo(() => {
+    if (!data?.outflows) return [];
+    return data.outflows
+      .filter(
+        (s) =>
+          s.isActive &&
+          s.daysUntilDue !== undefined &&
+          s.daysUntilDue >= 0 &&
+          s.daysUntilDue <= 30,
+      )
+      .sort((a, b) => (a.daysUntilDue ?? 999) - (b.daysUntilDue ?? 999))
+      .slice(0, 5);
+  }, [data]);
 
   return (
     <div className="space-y-6 animate-in fade-in duration-200 w-full max-w-full overflow-x-hidden min-w-0">
@@ -370,11 +440,11 @@ export const RecurringView: React.FC<RecurringViewProps> = () => {
             type="button"
             onClick={() => {
               setIsSyncing(true);
-              fetchRecurring(true);
+              fetchRecurring(true, true);
             }}
             disabled={isSyncing}
             className="px-3 py-1.5 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-all flex items-center gap-1.5 cursor-pointer shadow-sm disabled:opacity-50"
-            title="Refresh recurring transactions"
+            title="Force refresh recurring transactions from Plaid and local history"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin text-indigo-500' : ''}`} />
             <span>{isSyncing ? 'Refreshing...' : 'Refresh'}</span>
@@ -448,6 +518,7 @@ export const RecurringView: React.FC<RecurringViewProps> = () => {
                 <option value="WEEKLY">Weekly</option>
                 <option value="BIWEEKLY">Bi-Weekly</option>
                 <option value="SEMI_MONTHLY">Semi-Monthly</option>
+                <option value="QUARTERLY">Quarterly</option>
                 <option value="ANNUALLY">Annually</option>
               </select>
             </div>
@@ -565,24 +636,84 @@ export const RecurringView: React.FC<RecurringViewProps> = () => {
           </p>
         </div>
 
-        {/* Total Streams Count */}
+        {/* Upcoming 7/30d Obligations */}
         <div className="glass-panel rounded-2xl p-5 border border-slate-200 dark:border-slate-800 shadow-sm">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-              Total Tracked Streams
+              Upcoming (Next 7d / 30d)
             </span>
-            <div className="w-8 h-8 rounded-xl bg-purple-500/10 text-purple-600 dark:text-purple-400 flex items-center justify-center">
-              <Sparkles className="w-4 h-4" />
+            <div className="w-8 h-8 rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center">
+              <Calendar className="w-4 h-4" />
             </div>
           </div>
-          <div className="text-2xl font-extrabold text-purple-600 dark:text-purple-300 mt-2">
-            {(data?.outflows?.length || 0) + (data?.inflows?.length || 0)}
+          <div className="text-2xl font-extrabold text-amber-600 dark:text-amber-300 mt-2">
+            ${(data?.summary?.upcoming7DaysOutflow || 0).toLocaleString(undefined, {
+              minimumFractionDigits: 2,
+              maximumFractionDigits: 2,
+            })}
           </div>
           <p className="text-[11px] text-slate-500 mt-1">
-            {data?.dismissed?.length || 0} removed from recurring
+            ${(data?.summary?.upcoming30DaysOutflow || 0).toLocaleString(undefined, {
+              minimumFractionDigits: 2,
+              maximumFractionDigits: 2,
+            })}{' '}
+            due in next 30 days
           </p>
         </div>
       </div>
+
+      {/* Upcoming Bills Strip */}
+      {!isLoading && upcomingBills.length > 0 && (
+        <div className="glass-panel rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-sm">
+          <div className="flex items-center justify-between mb-3">
+            <div className="flex items-center gap-2">
+              <Calendar className="w-4 h-4 text-amber-500" />
+              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
+                Upcoming Bills (Next 30 Days)
+              </h3>
+            </div>
+            {(data?.summary?.priceIncreasedCount || 0) > 0 && (
+              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20">
+                {data?.summary?.priceIncreasedCount} price increase
+                {data?.summary?.priceIncreasedCount === 1 ? '' : 's'} detected
+              </span>
+            )}
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+            {upcomingBills.map((bill) => (
+              <div
+                key={`upcoming-${bill.id}`}
+                className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 p-3 flex flex-col justify-between gap-1.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                    {bill.merchantName || bill.description}
+                  </span>
+                  <span
+                    className={`text-[10px] font-bold px-1.5 py-0.5 rounded-md shrink-0 ${
+                      (bill.daysUntilDue ?? 99) <= 7
+                        ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                        : 'bg-slate-200/80 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
+                    }`}
+                  >
+                    {bill.daysUntilDue === 0
+                      ? 'Today'
+                      : bill.daysUntilDue === 1
+                      ? 'Tomorrow'
+                      : `In ${bill.daysUntilDue}d`}
+                  </span>
+                </div>
+                <div className="flex items-baseline justify-between">
+                  <span className="text-[10px] text-slate-500">{bill.nextExpectedDate}</span>
+                  <span className="text-xs font-extrabold font-mono text-slate-900 dark:text-white">
+                    ${bill.lastAmount.toFixed(2)}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Main Container: Tabs, Search & Stream List */}
       <div className="glass-panel rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm space-y-4">
@@ -666,6 +797,8 @@ export const RecurringView: React.FC<RecurringViewProps> = () => {
               <option value="MONTHLY">Monthly</option>
               <option value="WEEKLY">Weekly</option>
               <option value="BIWEEKLY">Bi-Weekly</option>
+              <option value="SEMI_MONTHLY">Semi-Monthly</option>
+              <option value="QUARTERLY">Quarterly</option>
               <option value="ANNUALLY">Annually</option>
             </select>
           </div>
@@ -706,11 +839,14 @@ export const RecurringView: React.FC<RecurringViewProps> = () => {
               const isDifferentFromMonthly =
                 stream.frequency !== 'MONTHLY' && stream.lastAmount > 0;
 
+              const isEditing = editingStreamId === stream.id;
+
               return (
                 <div
                   key={stream.id}
-                  className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 group hover:bg-slate-50/50 dark:hover:bg-slate-900/40 px-2 rounded-xl transition-all"
+                  className="py-3.5 flex flex-col gap-3 group hover:bg-slate-50/50 dark:hover:bg-slate-900/40 px-2 rounded-xl transition-all"
                 >
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   {/* Left: Avatar, Title, Account, Category */}
                   <div className="flex items-center gap-3.5 min-w-0">
                     <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-500/10 to-purple-500/15 border border-indigo-500/20 text-indigo-600 dark:text-indigo-400 font-extrabold text-sm flex items-center justify-center shrink-0 uppercase shadow-sm">
@@ -730,19 +866,38 @@ export const RecurringView: React.FC<RecurringViewProps> = () => {
                           {FREQUENCY_LABELS[stream.frequency] || stream.frequency}
                         </span>
 
-                        {/* Status Badge */}
-                        <span
-                          className={`text-[10px] font-semibold px-2 py-0.5 rounded-md border shrink-0 ${
-                            stream.isActive
-                              ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 border-emerald-200/80 dark:border-emerald-800/80'
-                              : 'bg-slate-100 dark:bg-slate-800 text-slate-500 border-slate-200 dark:border-slate-700'
-                          }`}
-                        >
-                          {stream.isActive ? 'Active' : 'Inactive'}
-                        </span>
+                        {/* Status / Possibly Canceled Badge */}
+                        {stream.isPossiblyCanceled ? (
+                          <span className="text-[10px] font-semibold px-2 py-0.5 rounded-md border shrink-0 bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border-amber-200/80 dark:border-amber-800/80">
+                            Possibly Canceled
+                          </span>
+                        ) : (
+                          <span
+                            className={`text-[10px] font-semibold px-2 py-0.5 rounded-md border shrink-0 ${
+                              stream.isActive
+                                ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 border-emerald-200/80 dark:border-emerald-800/80'
+                                : 'bg-slate-100 dark:bg-slate-800 text-slate-500 border-slate-200 dark:border-slate-700'
+                            }`}
+                          >
+                            {stream.isActive ? 'Active' : 'Inactive'}
+                          </span>
+                        )}
+
+                        {stream.status === 'EARLY_DETECTION' && !stream.isUserConfirmed && (
+                          <span className="text-[10px] font-semibold px-2 py-0.5 rounded-md border shrink-0 bg-sky-50 dark:bg-sky-950/60 text-sky-600 dark:text-sky-300 border-sky-200/80 dark:border-sky-800/80">
+                            Early Detection
+                          </span>
+                        )}
+
+                        {stream.priceChangePercent != null && stream.priceChangePercent >= 5 && (
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-md border shrink-0 bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-300 border-rose-200/80 dark:border-rose-800/80 inline-flex items-center gap-0.5">
+                            <ArrowUpRight className="w-3 h-3" />
+                            +{stream.priceChangePercent}% price
+                          </span>
+                        )}
                       </div>
 
-                      {/* Subtitle: Account, Category, Last Charged */}
+                      {/* Subtitle: Account, Category, Last & Next Due */}
                       <div className="flex items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400 mt-1 flex-wrap">
                         {stream.accountName && (
                           <span className="flex items-center gap-1">
@@ -765,13 +920,22 @@ export const RecurringView: React.FC<RecurringViewProps> = () => {
                             </span>
                           </>
                         )}
+                        {stream.nextExpectedDate && stream.isActive && (
+                          <>
+                            <span>•</span>
+                            <span className="flex items-center gap-1 text-indigo-600 dark:text-indigo-400 font-medium">
+                              <Calendar className="w-3 h-3" />
+                              <span>Next: {stream.nextExpectedDate}</span>
+                            </span>
+                          </>
+                        )}
                       </div>
                     </div>
                   </div>
 
                   {/* Right: Amount & Actions */}
-                  <div className="flex items-center justify-between sm:justify-end gap-4 shrink-0 pl-13 sm:pl-0">
-                    <div className="text-right">
+                  <div className="flex items-center justify-between sm:justify-end gap-2.5 shrink-0 pl-13 sm:pl-0">
+                    <div className="text-right mr-1">
                       <div className="text-base font-extrabold text-slate-900 dark:text-white">
                         ${stream.lastAmount.toLocaleString(undefined, {
                           minimumFractionDigits: 2,
@@ -788,7 +952,7 @@ export const RecurringView: React.FC<RecurringViewProps> = () => {
                       )}
                     </div>
 
-                    {/* Action button */}
+                    {/* Action buttons */}
                     {stream.source === 'manual' ? (
                       <button
                         type="button"
@@ -810,17 +974,98 @@ export const RecurringView: React.FC<RecurringViewProps> = () => {
                         <span>Restore</span>
                       </button>
                     ) : (
-                      <button
-                        type="button"
-                        onClick={() => handleDismiss(stream)}
-                        className="px-2.5 py-1.5 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-500/10 hover:border-rose-500/30 transition-all flex items-center gap-1.5 cursor-pointer opacity-80 group-hover:opacity-100"
-                        title="Remove from recurring transactions if you do not think this is recurring"
-                      >
-                        <EyeOff className="w-3.5 h-3.5" />
-                        <span className="hidden sm:inline">Not Recurring</span>
-                      </button>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            isEditing ? setEditingStreamId(null) : startEditStream(stream)
+                          }
+                          className="px-2 py-1.5 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:text-indigo-600 dark:hover:text-indigo-300 hover:border-indigo-500/30 transition-all flex items-center gap-1 cursor-pointer"
+                          title="Confirm or edit frequency, category, and expected amount"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                          <span className="hidden sm:inline">Edit</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDismiss(stream)}
+                          className="px-2.5 py-1.5 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-500/10 hover:border-rose-500/30 transition-all flex items-center gap-1.5 cursor-pointer opacity-80 group-hover:opacity-100"
+                          title="Remove from recurring transactions if you do not think this is recurring"
+                        >
+                          <EyeOff className="w-3.5 h-3.5" />
+                          <span className="hidden sm:inline">Not Recurring</span>
+                        </button>
+                      </div>
                     )}
                   </div>
+                  </div>
+
+                  {isEditing && (
+                    <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 p-3 rounded-xl bg-slate-100/80 dark:bg-slate-900/80 border border-indigo-500/25">
+                      <div>
+                        <label className="text-[10px] font-bold uppercase text-slate-500 block mb-1">
+                          Category
+                        </label>
+                        <input
+                          type="text"
+                          value={editCategory}
+                          onChange={(e) => setEditCategory(e.target.value)}
+                          className="w-full bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 dark:text-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[10px] font-bold uppercase text-slate-500 block mb-1">
+                          Frequency
+                        </label>
+                        <select
+                          value={editFrequency}
+                          onChange={(e) =>
+                            setEditFrequency(e.target.value as RecurringFrequency)
+                          }
+                          className="w-full bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 dark:text-white"
+                        >
+                          <option value="WEEKLY">Weekly</option>
+                          <option value="BIWEEKLY">Bi-Weekly</option>
+                          <option value="SEMI_MONTHLY">Semi-Monthly</option>
+                          <option value="MONTHLY">Monthly</option>
+                          <option value="QUARTERLY">Quarterly</option>
+                          <option value="ANNUALLY">Annually</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="text-[10px] font-bold uppercase text-slate-500 block mb-1">
+                          Expected Amount ($)
+                        </label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="0.01"
+                          value={editAmount}
+                          onChange={(e) => setEditAmount(e.target.value)}
+                          className="w-full bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 dark:text-white"
+                        />
+                      </div>
+                      <div className="flex items-end gap-1.5">
+                        <button
+                          type="button"
+                          disabled={isSavingOverride}
+                          onClick={() => handleSaveOverride(stream)}
+                          className="flex-1 py-1.5 px-3 rounded-lg text-xs font-bold bg-indigo-600 text-white hover:bg-indigo-500 inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50"
+                        >
+                          <Check className="w-3.5 h-3.5" />
+                          <span>Confirm</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEditingStreamId(null)}
+                          className="py-1.5 px-2.5 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-700 text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                          title="Cancel"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               );
             })}

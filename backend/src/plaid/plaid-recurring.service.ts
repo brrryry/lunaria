@@ -11,6 +11,8 @@ import {
   transactions,
   userRecurringExclusions,
   manualRecurringStreams,
+  recurringStreamOverrides,
+  plaidRecurringCache,
 } from '@lunaria/db';
 import { eq, and, gte, desc, sql } from 'drizzle-orm';
 import {
@@ -18,15 +20,26 @@ import {
   RecurringFrequency,
   RecurringTransactionsResponse,
   CreateManualRecurringDto,
+  UpsertRecurringOverrideDto,
 } from '@lunaria/types';
 import { DATABASE_TOKEN } from '../database/database.module.js';
 import { EncryptionService } from '../common/encryption.service.js';
 import { PlaidClientService } from './plaid-client.service.js';
+import {
+  computeNextExpectedDate,
+  detectRecurringPattern,
+  getMonthlyMultiplier,
+  isStreamPossiblyCanceled,
+  normalizeMerchantKey,
+} from './recurring-detector.util.js';
+
+const PLAID_RECURRING_CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
+const HEURISTIC_LOOKBACK_DAYS = 540; // ~18 months so annual & quarterly streams are detected
 
 @Injectable()
 export class PlaidRecurringService {
   private readonly logger = new Logger(PlaidRecurringService.name);
-  private recurringTableEnsured = false;
+  private recurringTablesEnsured = false;
 
   constructor(
     private readonly plaidClient: PlaidClientService,
@@ -35,8 +48,8 @@ export class PlaidRecurringService {
     private readonly db: LunariaDb,
   ) {}
 
-  private async ensureRecurringExclusionsTable() {
-    if (this.recurringTableEnsured) return;
+  private async ensureRecurringTables() {
+    if (this.recurringTablesEnsured) return;
     try {
       await this.db.execute(sql`
         CREATE TABLE IF NOT EXISTS user_recurring_exclusions (
@@ -47,15 +60,52 @@ export class PlaidRecurringService {
           created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
         CREATE INDEX IF NOT EXISTS idx_user_recurring_exclusions_user ON user_recurring_exclusions(user_id);
+
+        CREATE TABLE IF NOT EXISTS recurring_stream_overrides (
+          id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+          user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          stream_id TEXT NOT NULL,
+          merchant_name TEXT,
+          category TEXT,
+          frequency TEXT,
+          expected_amount NUMERIC(14, 2),
+          expected_day INTEGER,
+          confirmed BOOLEAN NOT NULL DEFAULT TRUE,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          UNIQUE (user_id, stream_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_recurring_overrides_user ON recurring_stream_overrides(user_id);
+
+        CREATE TABLE IF NOT EXISTS plaid_recurring_cache (
+          id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+          user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          item_id UUID NOT NULL,
+          payload_json JSONB NOT NULL,
+          fetched_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          UNIQUE (user_id, item_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_plaid_recurring_cache_user ON plaid_recurring_cache(user_id);
       `);
-      this.recurringTableEnsured = true;
+      this.recurringTablesEnsured = true;
     } catch (err) {
-      this.logger.warn(`Could not verify user_recurring_exclusions table: ${err}`);
+      this.logger.warn(`Could not verify recurring tables: ${err}`);
+    }
+  }
+
+  async invalidateCache(userId: string) {
+    await this.ensureRecurringTables();
+    try {
+      await this.db
+        .delete(plaidRecurringCache)
+        .where(eq(plaidRecurringCache.userId, userId));
+    } catch (err) {
+      this.logger.warn(`Could not invalidate plaid recurring cache: ${err}`);
     }
   }
 
   async dismissRecurringStream(userId: string, streamId: string, merchantName?: string) {
-    await this.ensureRecurringExclusionsTable();
+    await this.ensureRecurringTables();
     const existing = await this.db
       .select()
       .from(userRecurringExclusions)
@@ -79,7 +129,7 @@ export class PlaidRecurringService {
   }
 
   async restoreRecurringStream(userId: string, streamId: string) {
-    await this.ensureRecurringExclusionsTable();
+    await this.ensureRecurringTables();
     await this.db
       .delete(userRecurringExclusions)
       .where(
@@ -92,46 +142,164 @@ export class PlaidRecurringService {
     return { success: true, streamId, action: 'restored' };
   }
 
-  async getRecurringTransactions(userId: string): Promise<RecurringTransactionsResponse> {
-    await this.ensureRecurringExclusionsTable();
+  async upsertRecurringOverride(userId: string, dto: UpsertRecurringOverrideDto) {
+    await this.ensureRecurringTables();
+    if (!dto.streamId?.trim()) {
+      throw new BadRequestException('streamId is required');
+    }
 
-    // 1. Fetch user exclusions
-    const exclusions = await this.db
-      .select()
-      .from(userRecurringExclusions)
-      .where(eq(userRecurringExclusions.userId, userId));
+    const expectedAmountStr =
+      dto.expectedAmount !== undefined && dto.expectedAmount !== null
+        ? Math.abs(Number(dto.expectedAmount)).toFixed(2)
+        : null;
+
+    await this.db
+      .insert(recurringStreamOverrides)
+      .values({
+        userId,
+        streamId: dto.streamId.trim(),
+        merchantName: dto.merchantName?.trim() || null,
+        category: dto.category?.trim() || null,
+        frequency: dto.frequency || null,
+        expectedAmount: expectedAmountStr,
+        expectedDay:
+          dto.expectedDay !== undefined && dto.expectedDay !== null
+            ? Math.min(31, Math.max(1, Math.round(dto.expectedDay)))
+            : null,
+        confirmed: dto.confirmed !== false,
+        updatedAt: new Date(),
+      })
+      .onConflictDoUpdate({
+        target: [
+          recurringStreamOverrides.userId,
+          recurringStreamOverrides.streamId,
+        ],
+        set: {
+          merchantName: dto.merchantName?.trim() || null,
+          category: dto.category?.trim() || null,
+          frequency: dto.frequency || null,
+          expectedAmount: expectedAmountStr,
+          expectedDay:
+            dto.expectedDay !== undefined && dto.expectedDay !== null
+              ? Math.min(31, Math.max(1, Math.round(dto.expectedDay)))
+              : null,
+          confirmed: dto.confirmed !== false,
+          updatedAt: new Date(),
+        },
+      });
+
+    return { success: true, streamId: dto.streamId.trim() };
+  }
+
+  async getRecurringTransactions(
+    userId: string,
+    options: { forceRefresh?: boolean } = {},
+  ): Promise<RecurringTransactionsResponse> {
+    await this.ensureRecurringTables();
+    const now = new Date();
+
+    // 1. Fetch user exclusions & overrides
+    const [exclusions, overrides, userAccounts, items, cachedRows] = await Promise.all([
+      this.db
+        .select()
+        .from(userRecurringExclusions)
+        .where(eq(userRecurringExclusions.userId, userId)),
+      this.db
+        .select()
+        .from(recurringStreamOverrides)
+        .where(eq(recurringStreamOverrides.userId, userId))
+        .catch(() => []),
+      this.db
+        .select()
+        .from(accounts)
+        .where(eq(accounts.userId, userId)),
+      this.db
+        .select()
+        .from(plaidItems)
+        .where(and(eq(plaidItems.userId, userId), eq(plaidItems.status, 'active'))),
+      this.db
+        .select()
+        .from(plaidRecurringCache)
+        .where(eq(plaidRecurringCache.userId, userId))
+        .catch(() => []),
+    ]);
+
     const excludedStreamIds = new Set(exclusions.map((e) => e.streamId));
+    const overrideMap = new Map(overrides.map((o) => [o.streamId, o]));
+    const cacheByItemId = new Map(cachedRows.map((c) => [c.itemId, c]));
 
-    // 2. Fetch user accounts to enrich account names & masks
-    const userAccounts = await this.db
-      .select()
-      .from(accounts)
-      .where(eq(accounts.userId, userId));
+    const hiddenAccountIds = new Set(
+      userAccounts.filter((a) => a.isHidden).map((a) => a.id),
+    );
     const plaidAccountMap = new Map(
       userAccounts
         .filter((a) => a.plaidAccountId)
         .map((a) => [a.plaidAccountId!, a]),
     );
 
-    // 3. Query active Plaid items
-    const items = await this.db
-      .select()
-      .from(plaidItems)
-      .where(and(eq(plaidItems.userId, userId), eq(plaidItems.status, 'active')));
-
     const rawInflows: RecurringStreamItem[] = [];
     const rawOutflows: RecurringStreamItem[] = [];
     const knownMerchantKeys = new Set<string>();
+    let usedCacheForAllItems = items.length > 0;
+    let latestCacheFetchedAt: string | undefined;
 
     for (const item of items) {
       try {
-        const accessToken = this.encryption.decrypt(item.accessTokenEncrypted);
-        const recurringRes = await this.plaidClient.client.transactionsRecurringGet({
-          access_token: accessToken,
-        });
+        let recurringData: {
+          inflow_streams?: any[];
+          outflow_streams?: any[];
+        } | null = null;
 
-        const parseStream = (s: any, isExpense: boolean): RecurringStreamItem => {
+        const cached = cacheByItemId.get(item.id);
+        const cacheAgeMs = cached?.fetchedAt
+          ? now.getTime() - new Date(cached.fetchedAt).getTime()
+          : Infinity;
+
+        if (
+          !options.forceRefresh &&
+          cached?.payloadJson &&
+          cacheAgeMs < PLAID_RECURRING_CACHE_TTL_MS
+        ) {
+          recurringData = cached.payloadJson as any;
+          latestCacheFetchedAt = new Date(cached.fetchedAt).toISOString();
+        } else {
+          usedCacheForAllItems = false;
+          const accessToken = this.encryption.decrypt(item.accessTokenEncrypted);
+          const recurringRes = await this.plaidClient.client.transactionsRecurringGet({
+            access_token: accessToken,
+          });
+          recurringData = {
+            inflow_streams: recurringRes.data.inflow_streams || [],
+            outflow_streams: recurringRes.data.outflow_streams || [],
+          };
+          latestCacheFetchedAt = now.toISOString();
+
+          // Persist to cache (non-fatal)
+          try {
+            await this.db
+              .insert(plaidRecurringCache)
+              .values({
+                userId,
+                itemId: item.id,
+                payloadJson: recurringData,
+                fetchedAt: now,
+              })
+              .onConflictDoUpdate({
+                target: [plaidRecurringCache.userId, plaidRecurringCache.itemId],
+                set: {
+                  payloadJson: recurringData,
+                  fetchedAt: now,
+                },
+              });
+          } catch (cacheErr) {
+            this.logger.warn(`Failed to write Plaid recurring cache: ${cacheErr}`);
+          }
+        }
+
+        const parseStream = (s: any, isExpense: boolean): RecurringStreamItem | null => {
           const acct = plaidAccountMap.get(s.account_id);
+          if (acct?.isHidden) return null;
+
           const avgAmt = Math.abs(Number(s.average_amount?.amount) || 0);
           const lastAmt = Math.abs(Number(s.last_amount?.amount) || 0);
           const freq: RecurringFrequency = s.frequency || 'MONTHLY';
@@ -144,7 +312,26 @@ export class PlaidRecurringService {
           const isDismissed = excludedStreamIds.has(s.stream_id);
           const merchantName = s.merchant_name || s.description || 'Merchant';
 
+          const normKey = normalizeMerchantKey(merchantName);
+          if (normKey) knownMerchantKeys.add(normKey);
           knownMerchantKeys.add(merchantName.trim().toLowerCase());
+
+          const priceDiffPct =
+            avgAmt > 0 && (s.transaction_ids?.length || 0) >= 3
+              ? Math.round(((lastAmt - avgAmt) / avgAmt) * 1000) / 10
+              : null;
+          const priceChangePercent =
+            priceDiffPct !== null && Math.abs(priceDiffPct) >= 5
+              ? priceDiffPct
+              : null;
+
+          const { nextExpectedDate, daysUntilDue } = computeNextExpectedDate(
+            s.last_date,
+            freq,
+            now,
+          );
+          const possiblyCanceled =
+            s.is_active === false || isStreamPossiblyCanceled(s.last_date, freq, now);
 
           return {
             id: s.stream_id,
@@ -158,12 +345,21 @@ export class PlaidRecurringService {
             category: cat,
             subCategory: subCat,
             frequency: freq,
-            averageAmount: avgAmt,
-            lastAmount: lastAmt,
+            averageAmount: Math.round(avgAmt * 100) / 100,
+            lastAmount: Math.round(lastAmt * 100) / 100,
             currency: s.average_amount?.iso_currency_code || 'USD',
             firstDate: s.first_date,
             lastDate: s.last_date,
-            isActive: s.is_active !== false,
+            nextExpectedDate,
+            daysUntilDue,
+            amountStability:
+              avgAmt > 0 && Math.abs(lastAmt - avgAmt) / avgAmt <= 0.08
+                ? 'fixed'
+                : 'variable',
+            confidence: s.status === 'MATURE' ? 0.95 : 0.7,
+            isPossiblyCanceled: possiblyCanceled,
+            priceChangePercent,
+            isActive: s.is_active !== false && !possiblyCanceled,
             status: s.status || 'MATURE',
             isDismissed,
             source: 'plaid',
@@ -172,13 +368,16 @@ export class PlaidRecurringService {
           };
         };
 
-        for (const s of recurringRes.data.inflow_streams || []) {
-          rawInflows.push(parseStream(s, false));
+        for (const s of recurringData?.inflow_streams || []) {
+          const parsed = parseStream(s, false);
+          if (parsed) rawInflows.push(parsed);
         }
-        for (const s of recurringRes.data.outflow_streams || []) {
-          rawOutflows.push(parseStream(s, true));
+        for (const s of recurringData?.outflow_streams || []) {
+          const parsed = parseStream(s, true);
+          if (parsed) rawOutflows.push(parsed);
         }
       } catch (err: any) {
+        usedCacheForAllItems = false;
         this.logger.warn(
           `Could not fetch Plaid recurring transactions for item ${item.id}: ${
             err?.response?.data?.error_message || err?.message || err
@@ -187,11 +386,11 @@ export class PlaidRecurringService {
       }
     }
 
-    // 4. Local heuristic fallback over stored transactions
+    // 4. Local heuristic fallback over stored transactions (18-month lookback, excluding hidden accounts)
     try {
-      const sixMonthsAgo = new Date();
-      sixMonthsAgo.setDate(sixMonthsAgo.getDate() - 180);
-      const sixMonthsAgoStr = sixMonthsAgo.toISOString().split('T')[0];
+      const lookbackStart = new Date(now);
+      lookbackStart.setDate(lookbackStart.getDate() - HEURISTIC_LOOKBACK_DAYS);
+      const lookbackStartStr = lookbackStart.toISOString().split('T')[0];
 
       const txList = await this.db
         .select()
@@ -199,7 +398,7 @@ export class PlaidRecurringService {
         .where(
           and(
             eq(transactions.userId, userId),
-            gte(transactions.date, sixMonthsAgoStr),
+            gte(transactions.date, lookbackStartStr),
           ),
         )
         .orderBy(desc(transactions.date));
@@ -207,11 +406,11 @@ export class PlaidRecurringService {
       const transferRegex =
         /(transfer|credit card payment|autopay|payment - thank you|online payment|ach transfer|wire transfer|zelle|venmo)/i;
 
-      // Group transactions by normalized merchant & type
       const groups = new Map<
         string,
         {
           merchantName: string;
+          normalizedName: string;
           isExpense: boolean;
           category?: string;
           subCategory?: string;
@@ -223,6 +422,8 @@ export class PlaidRecurringService {
       >();
 
       for (const tx of txList) {
+        if (hiddenAccountIds.has(tx.accountId)) continue;
+
         const rawName = (tx.merchantName || tx.name || '').trim();
         if (!rawName || transferRegex.test(rawName)) continue;
         if (
@@ -235,12 +436,16 @@ export class PlaidRecurringService {
         const amt = Number(tx.amount) || 0;
         if (Math.abs(amt) < 0.5) continue;
 
+        const normalizedName = normalizeMerchantKey(rawName);
+        if (!normalizedName) continue;
+
         const isExpense = amt > 0;
-        const normKey = `${rawName.toLowerCase()}__${isExpense ? 'out' : 'in'}`;
+        const normKey = `${normalizedName}__${isExpense ? 'out' : 'in'}`;
 
         if (!groups.has(normKey)) {
           groups.set(normKey, {
             merchantName: rawName,
+            normalizedName,
             isExpense,
             category: tx.category || undefined,
             subCategory: tx.subCategory || undefined,
@@ -257,51 +462,23 @@ export class PlaidRecurringService {
         g.txIds.push(tx.id);
       }
 
-      // Analyze intervals
       for (const [normKey, g] of groups.entries()) {
-        const cleanNameLower = g.merchantName.toLowerCase();
-        // Skip if Plaid already found this stream
-        if (knownMerchantKeys.has(cleanNameLower)) continue;
-        if (g.dates.length < 2) continue;
-
-        // Calculate intervals between sorted unique consecutive dates
-        const uniqueDayTimestamps = Array.from(
-          new Set(g.dates.map((d) => new Date(d).setHours(0, 0, 0, 0))),
-        ).sort((a, b) => b - a);
-
-        if (uniqueDayTimestamps.length < 2) continue;
-
-        const intervals: number[] = [];
-        for (let i = 0; i < uniqueDayTimestamps.length - 1; i++) {
-          const diffDays = Math.round(
-            (uniqueDayTimestamps[i] - uniqueDayTimestamps[i + 1]) / (1000 * 60 * 60 * 24),
-          );
-          if (diffDays > 0) {
-            intervals.push(diffDays);
-          }
+        // Skip if Plaid already returned a stream for this merchant
+        if (
+          knownMerchantKeys.has(g.normalizedName) ||
+          knownMerchantKeys.has(g.merchantName.toLowerCase())
+        ) {
+          continue;
         }
 
-        if (intervals.length === 0) continue;
-        const avgInterval =
-          intervals.reduce((a, b) => a + b, 0) / intervals.length;
+        const pattern = detectRecurringPattern(g.dates, g.amounts, now);
+        if (!pattern) continue;
 
-        let detectedFreq: RecurringFrequency | null = null;
-        if (avgInterval >= 24 && avgInterval <= 36) {
-          detectedFreq = 'MONTHLY';
-        } else if (avgInterval >= 11 && avgInterval <= 17) {
-          detectedFreq = 'BIWEEKLY';
-        } else if (avgInterval >= 5 && avgInterval <= 9) {
-          detectedFreq = 'WEEKLY';
-        } else if (avgInterval >= 330 && avgInterval <= 400) {
-          detectedFreq = 'ANNUALLY';
-        }
-
-        if (!detectedFreq) continue;
-
-        const streamId = `heur_${Buffer.from(normKey).toString('base64').replace(/[^a-zA-Z0-9]/g, '').slice(0, 24)}`;
+        const streamId = `heur_${Buffer.from(normKey)
+          .toString('base64')
+          .replace(/[^a-zA-Z0-9]/g, '')
+          .slice(0, 24)}`;
         const isDismissed = excludedStreamIds.has(streamId);
-        const avgAmt = g.amounts.reduce((a, b) => a + b, 0) / g.amounts.length;
-        const lastAmt = g.amounts[0];
         const targetAcct = userAccounts.find((a) => a.id === g.accountId);
 
         const streamItem: RecurringStreamItem = {
@@ -315,14 +492,20 @@ export class PlaidRecurringService {
           description: g.merchantName,
           category: g.category || (g.isExpense ? 'Living Expenses' : 'Income'),
           subCategory: g.subCategory,
-          frequency: detectedFreq,
-          averageAmount: avgAmt,
-          lastAmount: lastAmt,
+          frequency: pattern.frequency,
+          averageAmount: pattern.averageAmount,
+          lastAmount: pattern.lastAmount,
           currency: 'USD',
-          firstDate: g.dates[g.dates.length - 1],
-          lastDate: g.dates[0],
-          isActive: true,
-          status: 'MATURE',
+          firstDate: pattern.firstDate,
+          lastDate: pattern.lastDate,
+          nextExpectedDate: pattern.nextExpectedDate,
+          daysUntilDue: pattern.daysUntilDue,
+          amountStability: pattern.amountStability,
+          confidence: pattern.confidence,
+          isPossiblyCanceled: pattern.isPossiblyCanceled,
+          priceChangePercent: pattern.priceChangePercent,
+          isActive: !pattern.isPossiblyCanceled,
+          status: pattern.status,
           isDismissed,
           source: 'heuristic',
           transactionCount: g.dates.length,
@@ -350,6 +533,12 @@ export class PlaidRecurringService {
         const streamId = `manual_${m.id}`;
         const isDismissed = excludedStreamIds.has(streamId);
         const amt = Number(m.amount) || 0;
+        const freq = (m.frequency as RecurringFrequency) || 'MONTHLY';
+        const { nextExpectedDate, daysUntilDue } = computeNextExpectedDate(
+          m.lastDate || now.toISOString().slice(0, 10),
+          freq,
+          now,
+        );
         const item: RecurringStreamItem = {
           id: streamId,
           merchantName: m.merchantName,
@@ -357,12 +546,19 @@ export class PlaidRecurringService {
           category:
             m.category ||
             (m.flowType === 'inflow' ? 'Direct Deposit / Income' : 'Utilities & Bills'),
-          frequency: (m.frequency as RecurringFrequency) || 'MONTHLY',
+          frequency: freq,
           averageAmount: amt,
           lastAmount: amt,
           currency: 'USD',
           firstDate: m.lastDate || undefined,
           lastDate: m.lastDate || undefined,
+          nextExpectedDate,
+          daysUntilDue,
+          amountStability: 'fixed',
+          confidence: 1,
+          isPossiblyCanceled: false,
+          priceChangePercent: null,
+          isUserConfirmed: true,
           isActive: true,
           status: 'MATURE',
           isDismissed,
@@ -378,12 +574,45 @@ export class PlaidRecurringService {
       this.logger.warn(`Failed to load manual recurring streams: ${manualErr}`);
     }
 
+    // 4c. Apply user overrides (confirm/edit detected streams)
+    const applyOverride = (item: RecurringStreamItem): RecurringStreamItem => {
+      const ov = overrideMap.get(item.id);
+      if (!ov) return item;
+
+      const updatedFreq = (ov.frequency as RecurringFrequency) || item.frequency;
+      const updatedAmount =
+        ov.expectedAmount !== null && ov.expectedAmount !== undefined
+          ? Number(ov.expectedAmount)
+          : item.lastAmount;
+      const { nextExpectedDate, daysUntilDue } = computeNextExpectedDate(
+        item.lastDate || now.toISOString().slice(0, 10),
+        updatedFreq,
+        now,
+        ov.expectedDay,
+      );
+
+      return {
+        ...item,
+        merchantName: ov.merchantName || item.merchantName,
+        category: ov.category || item.category,
+        frequency: updatedFreq,
+        lastAmount: updatedAmount,
+        nextExpectedDate: nextExpectedDate || item.nextExpectedDate,
+        daysUntilDue: daysUntilDue ?? item.daysUntilDue,
+        isUserConfirmed: ov.confirmed,
+        status: ov.confirmed ? 'MATURE' : item.status,
+      };
+    };
+
+    const finalInflows = rawInflows.map(applyOverride);
+    const finalOutflows = rawOutflows.map(applyOverride);
+
     // 5. Partition active vs dismissed
     const activeInflows: RecurringStreamItem[] = [];
     const activeOutflows: RecurringStreamItem[] = [];
     const dismissedItems: RecurringStreamItem[] = [];
 
-    for (const item of rawInflows) {
+    for (const item of finalInflows) {
       if (item.isDismissed) {
         dismissedItems.push(item);
       } else {
@@ -391,7 +620,7 @@ export class PlaidRecurringService {
       }
     }
 
-    for (const item of rawOutflows) {
+    for (const item of finalOutflows) {
       if (item.isDismissed) {
         dismissedItems.push(item);
       } else {
@@ -404,30 +633,39 @@ export class PlaidRecurringService {
     activeOutflows.sort((a, b) => b.lastAmount - a.lastAmount);
     dismissedItems.sort((a, b) => b.lastAmount - a.lastAmount);
 
-    // 6. Compute monthly summary normalized to 1 month
-    const getMonthlyMultiplier = (freq: RecurringFrequency): number => {
-      switch (freq) {
-        case 'WEEKLY':
-          return 52 / 12;
-        case 'BIWEEKLY':
-          return 26 / 12;
-        case 'SEMI_MONTHLY':
-          return 2;
-        case 'MONTHLY':
-          return 1;
-        case 'ANNUALLY':
-          return 1 / 12;
-        default:
-          return 1;
-      }
-    };
-
+    // 6. Compute monthly summary & upcoming 7/30-day obligations
     let totalMonthlyOutflow = 0;
     let activeSubscriptionsCount = 0;
+    let upcoming7DaysOutflow = 0;
+    let upcoming30DaysOutflow = 0;
+    let possiblyCanceledCount = 0;
+    let priceIncreasedCount = 0;
+
     for (const item of activeOutflows) {
+      if (item.isPossiblyCanceled) {
+        possiblyCanceledCount++;
+      }
+      if ((item.priceChangePercent ?? 0) >= 5) {
+        priceIncreasedCount++;
+      }
       if (item.isActive) {
         totalMonthlyOutflow += item.lastAmount * getMonthlyMultiplier(item.frequency);
         activeSubscriptionsCount++;
+
+        if (
+          item.daysUntilDue !== undefined &&
+          item.daysUntilDue >= 0 &&
+          item.daysUntilDue <= 7
+        ) {
+          upcoming7DaysOutflow += item.lastAmount;
+        }
+        if (
+          item.daysUntilDue !== undefined &&
+          item.daysUntilDue >= 0 &&
+          item.daysUntilDue <= 30
+        ) {
+          upcoming30DaysOutflow += item.lastAmount;
+        }
       }
     }
 
@@ -450,6 +688,14 @@ export class PlaidRecurringService {
         netMonthlyBurn: Math.round((totalMonthlyInflow - totalMonthlyOutflow) * 100) / 100,
         activeSubscriptionsCount,
         activeInflowStreamsCount,
+        upcoming7DaysOutflow: Math.round(upcoming7DaysOutflow * 100) / 100,
+        upcoming30DaysOutflow: Math.round(upcoming30DaysOutflow * 100) / 100,
+        possiblyCanceledCount,
+        priceIncreasedCount,
+      },
+      cacheMeta: {
+        fromCache: usedCacheForAllItems,
+        fetchedAt: latestCacheFetchedAt,
       },
     };
   }

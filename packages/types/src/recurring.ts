@@ -3,10 +3,17 @@ export type RecurringFrequency =
   | 'BIWEEKLY'
   | 'SEMI_MONTHLY'
   | 'MONTHLY'
+  | 'QUARTERLY'
   | 'ANNUALLY'
   | 'UNKNOWN';
 
-export type RecurringStatus = 'MATURE' | 'EARLY_DETECTION' | 'TOMBSTONED' | 'UNKNOWN';
+export type RecurringStatus =
+  | 'MATURE'
+  | 'EARLY_DETECTION'
+  | 'TOMBSTONED'
+  | 'UNKNOWN';
+
+export type RecurringAmountStability = 'fixed' | 'variable';
 
 export interface RecurringStreamItem {
   id: string; // unique streamId or generated heuristic id
@@ -23,6 +30,13 @@ export interface RecurringStreamItem {
   currency: string;
   firstDate?: string;
   lastDate?: string;
+  nextExpectedDate?: string;
+  daysUntilDue?: number;
+  amountStability?: RecurringAmountStability;
+  confidence?: number;
+  isPossiblyCanceled?: boolean;
+  priceChangePercent?: number | null;
+  isUserConfirmed?: boolean;
   isActive: boolean;
   status: RecurringStatus;
   isDismissed?: boolean;
@@ -41,12 +55,26 @@ export interface CreateManualRecurringDto {
   lastDate?: string;
 }
 
+export interface UpsertRecurringOverrideDto {
+  streamId: string;
+  merchantName?: string;
+  category?: string;
+  frequency?: RecurringFrequency;
+  expectedAmount?: number;
+  expectedDay?: number;
+  confirmed?: boolean;
+}
+
 export interface RecurringSummary {
   totalMonthlyOutflow: number;
   totalMonthlyInflow: number;
   netMonthlyBurn: number;
   activeSubscriptionsCount: number;
   activeInflowStreamsCount: number;
+  upcoming7DaysOutflow: number;
+  upcoming30DaysOutflow: number;
+  possiblyCanceledCount: number;
+  priceIncreasedCount: number;
 }
 
 export interface RecurringTransactionsResponse {
@@ -54,4 +82,8 @@ export interface RecurringTransactionsResponse {
   outflows: RecurringStreamItem[];
   dismissed: RecurringStreamItem[];
   summary: RecurringSummary;
+  cacheMeta?: {
+    fromCache: boolean;
+    fetchedAt?: string;
+  };
 }

@@ -4,8 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { Repeat, Loader2, CalendarClock } from 'lucide-react';
 import type { RecurringTransactionsResponse } from '@lunaria/types';
 
-const API_BASE =
-  process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api';
+import { API_BASE } from '@/lib/api';
 
 export const UpcomingBillsWidget: React.FC = () => {
   const [data, setData] = useState<RecurringTransactionsResponse | null>(null);
@@ -33,7 +32,10 @@ export const UpcomingBillsWidget: React.FC = () => {
     };
   }, []);
 
-  const topBills = (data?.outflows || []).slice(0, 4);
+  const topBills = [...(data?.outflows || [])]
+    .filter((b) => b.isActive)
+    .sort((a, b) => (a.daysUntilDue ?? 999) - (b.daysUntilDue ?? 999))
+    .slice(0, 4);
 
   return (
     <div className="glass-panel rounded-2xl p-5 flex flex-col justify-between h-full">
@@ -88,7 +90,15 @@ export const UpcomingBillsWidget: React.FC = () => {
                   </span>
                   <span className="text-[10px] text-slate-400 capitalize">
                     {bill.frequency.toLowerCase().replace('_', ' ')}
-                    {bill.lastDate ? ` · Last ${bill.lastDate}` : ''}
+                    {bill.daysUntilDue !== undefined
+                      ? bill.daysUntilDue === 0
+                        ? ' · Due today'
+                        : bill.daysUntilDue === 1
+                        ? ' · Due tomorrow'
+                        : ` · Due in ${bill.daysUntilDue}d`
+                      : bill.lastDate
+                      ? ` · Last ${bill.lastDate}`
+                      : ''}
                   </span>
                 </div>
               </div>

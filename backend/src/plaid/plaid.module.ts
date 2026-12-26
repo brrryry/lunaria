@@ -23,6 +23,6 @@ import { NotificationsModule } from '../notifications/notifications.module.js';
     PlaidService,
     EncryptionService,
   ],
-  exports: [PlaidService],
+  exports: [PlaidService, PlaidRecurringService],
 })
 export class PlaidModule {}

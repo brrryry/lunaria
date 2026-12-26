@@ -2,8 +2,10 @@ import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   IsArray,
+  IsBoolean,
   IsDefined,
   IsIn,
+  IsInt,
   IsNotEmpty,
   IsNumber,
   IsOptional,
@@ -116,7 +118,15 @@ export class CreateManualRecurringClassDto {
   @MaxLength(120)
   category?: string;
 
-  @IsIn(['WEEKLY', 'BIWEEKLY', 'SEMI_MONTHLY', 'MONTHLY', 'ANNUALLY', 'UNKNOWN'])
+  @IsIn([
+    'WEEKLY',
+    'BIWEEKLY',
+    'SEMI_MONTHLY',
+    'MONTHLY',
+    'QUARTERLY',
+    'ANNUALLY',
+    'UNKNOWN',
+  ])
   frequency!: RecurringFrequency;
 
   @IsNumber({ allowNaN: false, allowInfinity: false })
@@ -128,4 +138,49 @@ export class CreateManualRecurringClassDto {
   @IsString()
   @MaxLength(32)
   lastDate?: string;
+}
+
+export class UpsertRecurringOverrideClassDto {
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(255)
+  streamId!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  merchantName?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  category?: string;
+
+  @IsOptional()
+  @IsIn([
+    'WEEKLY',
+    'BIWEEKLY',
+    'SEMI_MONTHLY',
+    'MONTHLY',
+    'QUARTERLY',
+    'ANNUALLY',
+    'UNKNOWN',
+  ])
+  frequency?: RecurringFrequency;
+
+  @IsOptional()
+  @IsNumber({ allowNaN: false, allowInfinity: false })
+  @Min(0.01)
+  @Max(1_000_000_000)
+  expectedAmount?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(31)
+  expectedDay?: number;
+
+  @IsOptional()
+  @IsBoolean()
+  confirmed?: boolean;
 }

@@ -7,6 +7,8 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  Put,
+  Query,
   Req,
 } from '@nestjs/common';
 import { PlaidService } from './plaid.service.js';
@@ -15,6 +17,7 @@ import {
   DismissRecurringDto,
   ExchangePublicTokenDto,
   RestoreRecurringDto,
+  UpsertRecurringOverrideClassDto,
 } from './plaid.dto.js';
 import { CurrentUserId, Public } from '../auth/auth.decorators.js';
 
@@ -88,8 +91,21 @@ export class PlaidController {
   }
 
   @Get('recurring')
-  async getRecurring(@CurrentUserId() userId: string) {
-    return this.plaidService.getRecurringTransactions(userId);
+  async getRecurring(
+    @CurrentUserId() userId: string,
+    @Query('refresh') refresh?: string,
+  ) {
+    return this.plaidService.getRecurringTransactions(userId, {
+      forceRefresh: refresh === 'true' || refresh === '1',
+    });
+  }
+
+  @Put('recurring/override')
+  async upsertRecurringOverride(
+    @CurrentUserId() userId: string,
+    @Body() dto: UpsertRecurringOverrideClassDto,
+  ) {
+    return this.plaidService.upsertRecurringOverride(userId, dto);
   }
 
   @Post('recurring/dismiss')

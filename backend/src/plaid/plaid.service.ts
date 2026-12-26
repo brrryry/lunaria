@@ -3,6 +3,7 @@ import { Cron, CronExpression } from '@nestjs/schedule';
 import {
   CreateManualRecurringDto,
   RecurringTransactionsResponse,
+  UpsertRecurringOverrideDto,
 } from '@lunaria/types';
 import {
   PlaidLinkMetadata,
@@ -81,8 +82,10 @@ export class PlaidService {
     );
   }
 
-  syncAllItems(userId: string) {
-    return this.syncService.syncAllItems(userId);
+  async syncAllItems(userId: string) {
+    const res = await this.syncService.syncAllItems(userId);
+    await this.recurringService.invalidateCache(userId);
+    return res;
   }
 
   /**
@@ -158,8 +161,13 @@ export class PlaidService {
 
   getRecurringTransactions(
     userId: string,
+    options: { forceRefresh?: boolean } = {},
   ): Promise<RecurringTransactionsResponse> {
-    return this.recurringService.getRecurringTransactions(userId);
+    return this.recurringService.getRecurringTransactions(userId, options);
+  }
+
+  upsertRecurringOverride(userId: string, dto: UpsertRecurringOverrideDto) {
+    return this.recurringService.upsertRecurringOverride(userId, dto);
   }
 
   createManualRecurring(userId: string, dto: CreateManualRecurringDto) {
