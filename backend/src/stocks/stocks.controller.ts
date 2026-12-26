@@ -38,10 +38,15 @@ export class StocksController {
     @Query('limit') limit?: string,
     @Query('offset') offset?: string,
   ) {
+    const parsedLimit = limit !== undefined ? parseInt(limit, 10) : 50;
+    const parsedOffset = offset !== undefined ? parseInt(offset, 10) : 0;
+    const safeLimit = Math.min(Math.max(Number.isFinite(parsedLimit) ? parsedLimit : 50, 1), 500);
+    const safeOffset = Math.max(Number.isFinite(parsedOffset) ? parsedOffset : 0, 0);
+
     return this.stocksService.getInvestmentTransactions(
       userId,
-      limit ? parseInt(limit, 10) : 50,
-      offset ? parseInt(offset, 10) : 0,
+      safeLimit,
+      safeOffset,
     );
   }
 }

@@ -5,12 +5,17 @@ import {
   Get,
   Headers,
   Param,
+  ParseUUIDPipe,
   Post,
   Req,
-  BadRequestException,
 } from '@nestjs/common';
 import { PlaidService } from './plaid.service.js';
-import type { CreateManualRecurringDto } from '@lunaria/types';
+import {
+  CreateManualRecurringClassDto,
+  DismissRecurringDto,
+  ExchangePublicTokenDto,
+  RestoreRecurringDto,
+} from './plaid.dto.js';
 import { CurrentUserId, Public } from '../auth/auth.decorators.js';
 
 @Controller('plaid')
@@ -41,24 +46,12 @@ export class PlaidController {
   @Post('exchange-public-token')
   async exchangePublicToken(
     @CurrentUserId() userId: string,
-    @Body('publicToken') publicToken?: string,
-    @Body('metadata')
-    metadata?: {
-      institutionId?: string;
-      institutionName?: string;
-      accounts?: Array<{
-        id?: string;
-        name?: string;
-        mask?: string;
-        type?: string;
-        subtype?: string;
-      }>;
-    },
+    @Body() dto: ExchangePublicTokenDto,
   ) {
     return this.plaidService.exchangePublicToken(
       userId,
-      publicToken || '',
-      metadata || {},
+      dto.publicToken,
+      dto.metadata,
     );
   }
 
@@ -70,7 +63,7 @@ export class PlaidController {
   @Delete('items/:id')
   async removeItem(
     @CurrentUserId() userId: string,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
   ) {
     return this.plaidService.removeItem(id, userId);
   }
@@ -102,30 +95,27 @@ export class PlaidController {
   @Post('recurring/dismiss')
   async dismissRecurring(
     @CurrentUserId() userId: string,
-    @Body('streamId') streamId: string,
-    @Body('merchantName') merchantName?: string,
+    @Body() dto: DismissRecurringDto,
   ) {
-    if (!streamId) {
-      throw new BadRequestException('streamId is required');
-    }
-    return this.plaidService.dismissRecurringStream(userId, streamId, merchantName);
+    return this.plaidService.dismissRecurringStream(
+      userId,
+      dto.streamId,
+      dto.merchantName,
+    );
   }
 
   @Post('recurring/restore')
   async restoreRecurring(
     @CurrentUserId() userId: string,
-    @Body('streamId') streamId: string,
+    @Body() dto: RestoreRecurringDto,
   ) {
-    if (!streamId) {
-      throw new BadRequestException('streamId is required');
-    }
-    return this.plaidService.restoreRecurringStream(userId, streamId);
+    return this.plaidService.restoreRecurringStream(userId, dto.streamId);
   }
 
   @Post('recurring/manual')
   async createManualRecurring(
     @CurrentUserId() userId: string,
-    @Body() dto: CreateManualRecurringDto,
+    @Body() dto: CreateManualRecurringClassDto,
   ) {
     return this.plaidService.createManualRecurring(userId, dto);
   }

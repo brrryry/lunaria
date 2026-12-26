@@ -6,13 +6,16 @@ import {
   Post,
   Delete,
   Param,
+  ParseUUIDPipe,
   Body,
 } from '@nestjs/common';
+import { NotificationsService } from './notifications.service.js';
+import { PushService } from './push.service.js';
 import {
-  NotificationsService,
-  UpdatePreferencesDto,
-} from './notifications.service.js';
-import { PushService, PushSubscriptionDto } from './push.service.js';
+  PushSubscriptionClassDto,
+  UnsubscribePushDto,
+  UpdatePreferencesClassDto,
+} from './notifications.dto.js';
 import { CurrentUserId, Public } from '../auth/auth.decorators.js';
 
 @Controller('notifications')
@@ -31,7 +34,7 @@ export class NotificationsController {
   @Post('push/subscribe')
   async subscribePush(
     @CurrentUserId() userId: string,
-    @Body() dto: PushSubscriptionDto,
+    @Body() dto: PushSubscriptionClassDto,
   ) {
     return this.pushService.registerSubscription(userId, dto);
   }
@@ -39,9 +42,9 @@ export class NotificationsController {
   @Post('push/unsubscribe')
   async unsubscribePush(
     @CurrentUserId() userId: string,
-    @Body('token') token: string,
+    @Body() body: UnsubscribePushDto,
   ) {
-    return this.pushService.unregisterSubscription(userId, token);
+    return this.pushService.unregisterSubscription(userId, body.token);
   }
 
   @Get()
@@ -57,7 +60,7 @@ export class NotificationsController {
   @Put('preferences')
   async updatePreferences(
     @CurrentUserId() userId: string,
-    @Body() dto: UpdatePreferencesDto,
+    @Body() dto: UpdatePreferencesClassDto,
   ) {
     return this.notificationsService.updatePreferences(userId, dto);
   }
@@ -65,7 +68,7 @@ export class NotificationsController {
   @Patch(':id/read')
   async markAsRead(
     @CurrentUserId() userId: string,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
   ) {
     return this.notificationsService.markAsRead(userId, id);
   }
@@ -78,7 +81,7 @@ export class NotificationsController {
   @Delete(':id')
   async dismissNotification(
     @CurrentUserId() userId: string,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
   ) {
     return this.notificationsService.dismissNotification(userId, id);
   }

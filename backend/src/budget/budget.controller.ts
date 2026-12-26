@@ -7,7 +7,7 @@ import {
   Query,
 } from '@nestjs/common';
 import { BudgetService } from './budget.service.js';
-import { UpdateBudgetDto } from '@lunaria/types';
+import { CopyPreviousMonthDto, UpdateBudgetClassDto } from './budget.dto.js';
 import { CurrentUserId } from '../auth/auth.decorators.js';
 
 @Controller('budget')
@@ -25,7 +25,7 @@ export class BudgetController {
   @Put()
   async updateBudget(
     @CurrentUserId() userId: string,
-    @Body() dto: UpdateBudgetDto,
+    @Body() dto: UpdateBudgetClassDto,
   ) {
     return this.budgetService.upsertBudget(userId, dto);
   }
@@ -33,7 +33,7 @@ export class BudgetController {
   @Post('copy-previous')
   async copyPreviousMonth(
     @CurrentUserId() userId: string,
-    @Body() body: { month: string },
+    @Body() body: CopyPreviousMonthDto,
   ) {
     return this.budgetService.copyPreviousMonth(userId, body.month);
   }
