@@ -55,3 +55,23 @@ export const SYSTEM_DEFAULT_CATEGORIES: readonly SystemCategoryDefinition[] = [
   { name: 'Savings & Investments', group: 'Financial', color: '#3b82f6', icon: 'trending-up' },
 ] as const;
 
+export type TransactionRuleMatchField = 'merchant' | 'name' | 'any';
+
+export interface TransactionRule {
+  id: string;
+  userId: string;
+  matchField: TransactionRuleMatchField;
+  matchValue: string;
+  assignCategory?: string | null;
+  excludeFromBudget: boolean;
+  enabled: boolean;
+  createdAt: Date | string;
+}
+
+export interface CreateTransactionRuleDto {
+  matchField?: TransactionRuleMatchField;
+  matchValue: string;
+  assignCategory?: string;
+  excludeFromBudget?: boolean;
+}
+
