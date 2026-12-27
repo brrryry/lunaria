@@ -2,6 +2,7 @@
 
 import React from 'react';
 import {
+  ArrowLeftRight,
   ArrowUpRight,
   ChevronDown,
   ChevronUp,
@@ -9,9 +10,11 @@ import {
   AlertTriangle,
   Repeat,
   RotateCcw,
+  Trash2,
 } from 'lucide-react';
 import { CategoryBudgetEntry, Category } from '@lunaria/types';
 import { Money } from '@/components/ui/Money';
+import { usePreferences } from '@/context/PreferencesContext';
 import { ExpenseFilter, ExpenseFilterCounts } from './types';
 import { formatCurrency } from './utils';
 
@@ -31,6 +34,8 @@ export interface ExpenseEnvelopesSectionProps {
   onSelectCategory?: (category: string, month: string) => void;
   onInspectEnvelope?: (category: string) => void;
   onToggleRollover?: (category: CategoryBudgetEntry) => void;
+  onMoveFromCategory?: (categoryName: string) => void;
+  onRemoveOrphanedCategory?: (categoryName: string) => void;
   onBudgetChange: (categoryName: string, type: 'income' | 'expense', rawVal: string) => void;
   onBlurSave: (categoryName: string, type: 'income' | 'expense', value: number) => void;
 }
@@ -51,9 +56,12 @@ export const ExpenseEnvelopesSection: React.FC<ExpenseEnvelopesSectionProps> = (
   onSelectCategory,
   onInspectEnvelope,
   onToggleRollover,
+  onMoveFromCategory,
+  onRemoveOrphanedCategory,
   onBudgetChange,
   onBlurSave,
 }) => {
+  const { currencySymbol } = usePreferences();
   const filterPills = [
     { id: 'all' as const, label: `All (${expenseCounts.all})` },
     { id: 'over' as const, label: `Over Budget (${expenseCounts.over})`, alert: expenseCounts.over > 0 },
@@ -142,6 +150,9 @@ export const ExpenseEnvelopesSection: React.FC<ExpenseEnvelopesSectionProps> = (
             ) : (
               categories.map((cat) => {
                 const meta = categoryMetaMap.get(cat.category.toLowerCase());
+                const isOrphaned =
+                  !categoryMetaMap.has(cat.category.toLowerCase()) &&
+                  cat.category.toLowerCase() !== 'uncategorized';
                 const remaining = cat.remaining;
                 const isOver = remaining < 0;
                 const isNearLimit = !isOver && cat.percentSpent >= 80 && cat.budgeted > 0;
@@ -185,6 +196,11 @@ export const ExpenseEnvelopesSection: React.FC<ExpenseEnvelopesSectionProps> = (
                         )}
                         <div className="flex items-center gap-1.5 text-[10px] text-slate-400 flex-wrap">
                           <span className="truncate">{meta?.group || 'Expense'}</span>
+                          {isOrphaned && (
+                            <span className="px-1.5 py-0.5 rounded text-[9px] font-semibold uppercase tracking-wider bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
+                              Legacy
+                            </span>
+                          )}
                           {(cat.committedRecurring || 0) > 0 && (
                             <>
                               <span>·</span>
@@ -291,25 +307,50 @@ export const ExpenseEnvelopesSection: React.FC<ExpenseEnvelopesSectionProps> = (
                             ''
                           )}
                         </span>
-                        {onToggleRollover && (
-                          <button
-                            type="button"
-                            onClick={() => onToggleRollover(cat)}
-                            className={`inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[32px] rounded transition-all cursor-pointer ${
-                              cat.rolloverEnabled
-                                ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 font-semibold'
-                                : 'opacity-70 sm:opacity-0 sm:group-hover/row:opacity-100 hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-400'
-                            }`}
-                            title={
-                              cat.rolloverEnabled
-                                ? 'Rollover enabled — unspent balance carries into next month'
-                                : 'Enable rollover for this envelope'
-                            }
-                          >
-                            <RotateCcw className="w-2.5 h-2.5" />
-                            <span>Rollover</span>
-                          </button>
-                        )}
+                        <div className="flex items-center gap-1 flex-wrap">
+                          {onMoveFromCategory && cat.budgeted > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => onMoveFromCategory(cat.category)}
+                              className="inline-flex items-center gap-1 px-2 py-1.5 min-h-[32px] rounded opacity-70 sm:opacity-0 sm:group-hover/row:opacity-100 hover:bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 transition-all cursor-pointer"
+                              title={`Move unused budget from this category to another for ${formattedMonth} only`}
+                            >
+                              <ArrowLeftRight className="w-2.5 h-2.5" />
+                              <span>Move</span>
+                            </button>
+                          )}
+                          {onToggleRollover && (
+                            <button
+                              type="button"
+                              onClick={() => onToggleRollover(cat)}
+                              className={`inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[32px] rounded transition-all cursor-pointer ${
+                                cat.rolloverEnabled
+                                  ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 font-semibold'
+                                  : 'opacity-70 sm:opacity-0 sm:group-hover/row:opacity-100 hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-400'
+                              }`}
+                              title={
+                                cat.rolloverEnabled
+                                  ? 'Rollover ON — unused funds carry into next month for this same category (ideal for sinking funds like car maintenance or annual bills)'
+                                  : 'Enable rollover to carry unused funds into next month for this same category (for one-time surpluses, use Move instead)'
+                              }
+                            >
+                              <RotateCcw className="w-2.5 h-2.5" />
+                              <span>Rollover</span>
+                            </button>
+                          )}
+                          {isOrphaned && onRemoveOrphanedCategory && (
+                            <button
+                              type="button"
+                              onClick={() => onRemoveOrphanedCategory(cat.category)}
+                              aria-label={`Remove or merge ${cat.category}`}
+                              title="Remove or merge legacy category"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[32px] rounded text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                              <span>Remove</span>
+                            </button>
+                          )}
+                        </div>
                       </div>
                     </div>
 
@@ -321,7 +362,7 @@ export const ExpenseEnvelopesSection: React.FC<ExpenseEnvelopesSectionProps> = (
                           Budgeted
                         </span>
                         <div className="relative inline-flex items-center">
-                          <span className="text-slate-400 dark:text-slate-500 absolute left-2.5 text-xs">$</span>
+                          <span className="text-slate-400 dark:text-slate-500 absolute left-2.5 text-xs">{currencySymbol}</span>
                           <input
                             type="number"
                             step="0.01"

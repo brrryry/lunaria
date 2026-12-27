@@ -1,8 +1,9 @@
-import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
   LunariaDb,
   categoryBudgets,
+  categoryRules,
   transactions,
   categories,
   userCategoryExclusions,
@@ -1059,5 +1060,69 @@ export class BudgetService {
         ),
       );
     return { success: true, id: transactionId, excludeFromBudget: Boolean(excludeFromBudget) };
+  }
+
+  async removeBudgetCategory(
+    userId: string,
+    category: string,
+    reassignTo?: string,
+  ) {
+    const oldTrimmed = category.trim();
+    if (!oldTrimmed) {
+      throw new BadRequestException('Category name is required');
+    }
+
+    const targetName = reassignTo?.trim() || 'Uncategorized';
+    if (targetName.toLowerCase() === oldTrimmed.toLowerCase()) {
+      throw new BadRequestException(
+        'Replacement category must be different from the category being removed',
+      );
+    }
+
+    const updatedTransactions = await this.db
+      .update(transactions)
+      .set({
+        category: targetName,
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(transactions.userId, userId),
+          sql`lower(${transactions.category}) = lower(${oldTrimmed})`,
+        ),
+      )
+      .returning({ id: transactions.id });
+
+    const updatedRules = await this.db
+      .update(categoryRules)
+      .set({
+        category: targetName,
+      })
+      .where(
+        and(
+          eq(categoryRules.userId, userId),
+          sql`lower(${categoryRules.category}) = lower(${oldTrimmed})`,
+        ),
+      )
+      .returning({ id: categoryRules.id });
+
+    const deletedBudgets = await this.db
+      .delete(categoryBudgets)
+      .where(
+        and(
+          eq(categoryBudgets.userId, userId),
+          sql`lower(${categoryBudgets.category}) = lower(${oldTrimmed})`,
+        ),
+      )
+      .returning({ id: categoryBudgets.id });
+
+    return {
+      success: true,
+      removedCategory: oldTrimmed,
+      reassignedTo: targetName,
+      updatedTransactionsCount: updatedTransactions.length,
+      updatedRulesCount: updatedRules.length,
+      deletedBudgetsCount: deletedBudgets.length,
+    };
   }
 }

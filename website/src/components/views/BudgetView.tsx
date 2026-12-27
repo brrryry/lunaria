@@ -5,6 +5,7 @@ import { Loader2 } from 'lucide-react';
 import { MonthlyBudgetSummary, Category } from '@lunaria/types';
 import { ApiError, apiFetch } from '@/lib/apiClient';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
+import { Overlay } from '@/components/ui/Overlay';
 import {
   BudgetEntryInput,
   ExpenseFilter,
@@ -26,6 +27,7 @@ import { AddCategoryTargetForm } from './budget/AddCategoryTargetForm';
 import { IncomeStreamsSection } from './budget/IncomeStreamsSection';
 import { ExpenseEnvelopesSection } from './budget/ExpenseEnvelopesSection';
 import { EnvelopeTransactionsDrawer } from './budget/EnvelopeTransactionsDrawer';
+import { MoveBudgetModal } from './budget/MoveBudgetModal';
 import type { CategoryBudgetEntry } from '@lunaria/types';
 
 export interface BudgetViewProps {
@@ -47,6 +49,9 @@ export const BudgetView: React.FC<BudgetViewProps> = ({ onSelectCategory }) => {
   const [isCopying, setIsCopying] = useState<boolean>(false);
   const [isSmartSettingUp, setIsSmartSettingUp] = useState<boolean>(false);
   const [inspectingCategory, setInspectingCategory] = useState<string | null>(null);
+  const [orphanToRemove, setOrphanToRemove] = useState<string | null>(null);
+  const [reassignTarget, setReassignTarget] = useState<string>('Uncategorized');
+  const [isRemovingOrphan, setIsRemovingOrphan] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
 
   const pendingEditsRef = useRef<Map<string, BudgetEntryInput>>(new Map());
@@ -70,7 +75,9 @@ export const BudgetView: React.FC<BudgetViewProps> = ({ onSelectCategory }) => {
 
   // New category modal/input state
   const [isAddingCategory, setIsAddingCategory] = useState<boolean>(false);
-  const [adjustFutureMonths, setAdjustFutureMonths] = useState<boolean>(true);
+  const [adjustFutureMonths, setAdjustFutureMonths] = useState<boolean>(false);
+  const [moveModalOpen, setMoveModalOpen] = useState<boolean>(false);
+  const [moveFromCategory, setMoveFromCategory] = useState<string | null>(null);
   const adjustFutureMonthsRef = useRef(adjustFutureMonths);
   adjustFutureMonthsRef.current = adjustFutureMonths;
 
@@ -177,6 +184,65 @@ export const BudgetView: React.FC<BudgetViewProps> = ({ onSelectCategory }) => {
     }
     return map;
   }, [userCategories]);
+
+  const handleOpenRemoveOrphan = useCallback((categoryName: string) => {
+    setOrphanToRemove(categoryName);
+    setReassignTarget('Uncategorized');
+  }, []);
+
+  const handleOpenMoveBudget = useCallback((fromCategory?: string) => {
+    setMoveFromCategory(fromCategory ?? null);
+    setMoveModalOpen(true);
+  }, []);
+
+  const handleConfirmMoveBudget = async (
+    fromCategory: string,
+    toCategory: string,
+    amount: number,
+  ) => {
+    const fromEntry = budgetData?.expenseCategories.find(
+      (c) => c.category === fromCategory,
+    );
+    const toEntry = budgetData?.expenseCategories.find(
+      (c) => c.category === toCategory,
+    );
+    if (!fromEntry || !toEntry) return;
+
+    const nextFrom = Math.max(0, Math.round((fromEntry.budgeted - amount) * 100) / 100);
+    const nextTo = Math.round((toEntry.budgeted + amount) * 100) / 100;
+
+    await saveBudgetEntries(
+      [
+        { category: fromEntry.category, type: 'expense', budgetedAmount: nextFrom },
+        { category: toEntry.category, type: 'expense', budgetedAmount: nextTo },
+      ],
+      false,
+    );
+    setMoveModalOpen(false);
+    setMoveFromCategory(null);
+  };
+
+  const handleConfirmRemoveOrphan = async () => {
+    if (!orphanToRemove || isRemovingOrphan) return;
+    try {
+      setIsRemovingOrphan(true);
+      setError(null);
+      await apiFetch('/budget/remove-category', {
+        method: 'POST',
+        body: {
+          category: orphanToRemove,
+          reassignTo: reassignTarget,
+        },
+      });
+      setOrphanToRemove(null);
+      await fetchMonthlyBudget(selectedMonth);
+    } catch (err) {
+      const msg = err instanceof ApiError ? err.message : 'Failed to remove legacy category';
+      setError(msg);
+    } finally {
+      setIsRemovingOrphan(false);
+    }
+  };
 
   const saveBudgetEntries = async (
     entriesToSave: BudgetEntryInput[],
@@ -372,6 +438,11 @@ export const BudgetView: React.FC<BudgetViewProps> = ({ onSelectCategory }) => {
     budgetData &&
       budgetData.expenseCategories.some((c) => c.budgeted === 0 && (c.threeMonthAvg || 0) > 0),
   );
+  const canMoveBudget = Boolean(
+    budgetData &&
+      budgetData.expenseCategories.length >= 2 &&
+      budgetData.expenseCategories.some((c) => c.budgeted > 0),
+  );
 
   return (
     <div className="space-y-6 animate-in fade-in duration-200">
@@ -402,6 +473,10 @@ export const BudgetView: React.FC<BudgetViewProps> = ({ onSelectCategory }) => {
         onSmartSetup={handleSmartSetup}
         onAutoFillFromAverages={handleAutoFillFromAverages}
         onOpenAddCategory={() => setIsAddingCategory(true)}
+        onOpenMoveBudget={() => handleOpenMoveBudget()}
+        canMoveBudget={canMoveBudget}
+        adjustFutureMonths={adjustFutureMonths}
+        onAdjustFutureChange={setAdjustFutureMonths}
         onExportCsv={handleExportCsv}
         onToggleSectionOrder={toggleSectionOrder}
       />
@@ -467,6 +542,8 @@ export const BudgetView: React.FC<BudgetViewProps> = ({ onSelectCategory }) => {
                 onSelectCategory={onSelectCategory}
                 onInspectEnvelope={(catName) => setInspectingCategory(catName)}
                 onToggleRollover={handleToggleRollover}
+                onMoveFromCategory={(catName) => handleOpenMoveBudget(catName)}
+                onRemoveOrphanedCategory={handleOpenRemoveOrphan}
                 onBudgetChange={handleBudgetChange}
                 onBlurSave={handleBlurSave}
               />
@@ -486,6 +563,91 @@ export const BudgetView: React.FC<BudgetViewProps> = ({ onSelectCategory }) => {
           onOpenFullTransactions={onSelectCategory}
         />
       )}
+
+      <MoveBudgetModal
+        open={moveModalOpen}
+        formattedMonth={formattedMonth}
+        expenseCategories={budgetData?.expenseCategories || []}
+        initialFromCategory={moveFromCategory}
+        isSubmitting={isSaving}
+        onClose={() => {
+          setMoveModalOpen(false);
+          setMoveFromCategory(null);
+        }}
+        onConfirm={handleConfirmMoveBudget}
+      />
+
+      <Overlay
+        open={Boolean(orphanToRemove)}
+        onClose={() => !isRemovingOrphan && setOrphanToRemove(null)}
+        titleId="remove-orphan-category-title"
+        variant="modal"
+        maxWidthClass="max-w-md"
+      >
+        <div className="p-5 space-y-4">
+          <div className="space-y-1">
+            <h3
+              id="remove-orphan-category-title"
+              className="text-base font-bold text-slate-900 dark:text-white"
+            >
+              Remove &amp; Merge Legacy Category
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Remove <span className="font-semibold text-slate-700 dark:text-slate-200">{orphanToRemove}</span> from all budget months and reassign any matching transactions and rules to another category.
+            </p>
+          </div>
+
+          <div className="space-y-1.5">
+            <label
+              htmlFor="reassign-target-select"
+              className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
+            >
+              Reassign transactions &amp; rules to
+            </label>
+            <select
+              id="reassign-target-select"
+              value={reassignTarget}
+              onChange={(e) => setReassignTarget(e.target.value)}
+              disabled={isRemovingOrphan}
+              className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            >
+              <option value="Uncategorized">Uncategorized</option>
+              {userCategories
+                .filter(
+                  (c) =>
+                    c.name.toLowerCase() !== 'uncategorized' &&
+                    c.name.toLowerCase() !== (orphanToRemove || '').toLowerCase(),
+                )
+                .sort((a, b) => a.name.localeCompare(b.name))
+                .map((c) => (
+                  <option key={c.id} value={c.name}>
+                    {c.name}
+                  </option>
+                ))}
+            </select>
+          </div>
+
+          <div className="flex items-center justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setOrphanToRemove(null)}
+              disabled={isRemovingOrphan}
+              className="px-3.5 py-2 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer disabled:opacity-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={handleConfirmRemoveOrphan}
+              disabled={isRemovingOrphan}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold bg-rose-600 hover:bg-rose-700 text-white transition-colors cursor-pointer disabled:opacity-50"
+            >
+              {isRemovingOrphan && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              <span>Remove &amp; Merge</span>
+            </button>
+          </div>
+        </div>
+      </Overlay>
     </div>
   );
 };

@@ -14,6 +14,7 @@ import {
   Download,
   Search,
   ArrowUpDown,
+  ArrowLeftRight,
   Wand2,
 } from 'lucide-react';
 import { Money } from '@/components/ui/Money';
@@ -45,6 +46,10 @@ export interface BudgetHeroProps {
   onSmartSetup?: () => void;
   onAutoFillFromAverages: () => void;
   onOpenAddCategory: () => void;
+  onOpenMoveBudget: () => void;
+  canMoveBudget: boolean;
+  adjustFutureMonths: boolean;
+  onAdjustFutureChange: (value: boolean) => void;
   onExportCsv: () => void;
   onToggleSectionOrder: () => void;
 }
@@ -76,6 +81,10 @@ export const BudgetHero: React.FC<BudgetHeroProps> = ({
   onSmartSetup,
   onAutoFillFromAverages,
   onOpenAddCategory,
+  onOpenMoveBudget,
+  canMoveBudget,
+  adjustFutureMonths,
+  onAdjustFutureChange,
   onExportCsv,
   onToggleSectionOrder,
 }) => {
@@ -100,8 +109,40 @@ export const BudgetHero: React.FC<BudgetHeroProps> = ({
           Zero-based envelope planning synced with your categories and recurring bills
         </p>
 
-        {/* Month Selector Controls */}
-        <div className="flex items-center gap-1 sm:gap-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-1 rounded-xl shadow-sm self-start sm:self-auto">
+        {/* Month Selector & Edit Scope Controls */}
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          <div
+            role="group"
+            aria-label="Edit scope"
+            className="inline-flex items-center bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-1 rounded-xl shadow-sm"
+          >
+            <button
+              type="button"
+              onClick={() => onAdjustFutureChange(false)}
+              title={`Edits apply to ${formattedMonth} only — future months stay unchanged`}
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all cursor-pointer ${
+                !adjustFutureMonths
+                  ? 'bg-indigo-600 text-white shadow-sm'
+                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-white'
+              }`}
+            >
+              This month
+            </button>
+            <button
+              type="button"
+              onClick={() => onAdjustFutureChange(true)}
+              title={`Edits apply to ${formattedMonth} and all future months`}
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all cursor-pointer ${
+                adjustFutureMonths
+                  ? 'bg-indigo-600 text-white shadow-sm'
+                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-white'
+              }`}
+            >
+              This &amp; future
+            </button>
+          </div>
+
+          <div className="flex items-center gap-1 sm:gap-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-1 rounded-xl shadow-sm">
           <button
             type="button"
             onClick={onPrevMonth}
@@ -136,6 +177,7 @@ export const BudgetHero: React.FC<BudgetHeroProps> = ({
           >
             Today
           </button>
+          </div>
         </div>
       </div>
 
@@ -334,6 +376,17 @@ export const BudgetHero: React.FC<BudgetHeroProps> = ({
             >
               <Plus className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
               <span>Add Category</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onOpenMoveBudget}
+              disabled={!canMoveBudget}
+              title="Move budgeted funds from one category to another for this month only"
+              className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white bg-white dark:bg-slate-800/80 hover:bg-slate-100 dark:hover:bg-slate-700/80 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700/60 transition-all active:scale-95 cursor-pointer shadow-sm disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              <ArrowLeftRight className="w-3.5 h-3.5 text-indigo-500 dark:text-indigo-400" />
+              <span>Move Money</span>
             </button>
 
             <button

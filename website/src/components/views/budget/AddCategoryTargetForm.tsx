@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { SlidersHorizontal } from 'lucide-react';
+import { usePreferences } from '@/context/PreferencesContext';
 import { NewCategoryTargetInput } from './types';
 
 export interface AddCategoryTargetFormProps {
@@ -19,6 +20,7 @@ export const AddCategoryTargetForm: React.FC<AddCategoryTargetFormProps> = ({
   onSubmit,
   onCancel,
 }) => {
+  const { currencySymbol } = usePreferences();
   const [name, setName] = useState<string>('');
   const [type, setType] = useState<'income' | 'expense'>('expense');
   const [amount, setAmount] = useState<string>('');
@@ -82,7 +84,7 @@ export const AddCategoryTargetForm: React.FC<AddCategoryTargetFormProps> = ({
 
         <div>
           <label className="text-[10px] font-bold uppercase text-slate-500 dark:text-slate-400 block mb-1">
-            Budgeted Amount ($)
+            Budgeted Amount ({currencySymbol})
           </label>
           <input
             type="number"

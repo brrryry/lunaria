@@ -81,3 +81,15 @@ export class ToggleTransactionBudgetExclusionDto {
   @IsBoolean()
   excludeFromBudget!: boolean;
 }
+
+export class RemoveBudgetCategoryDto {
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(120)
+  category!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  reassignTo?: string;
+}

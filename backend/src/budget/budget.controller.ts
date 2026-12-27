@@ -12,6 +12,7 @@ import {
 import { BudgetService } from './budget.service.js';
 import {
   CopyPreviousMonthDto,
+  RemoveBudgetCategoryDto,
   SmartSetupBudgetDto,
   ToggleTransactionBudgetExclusionDto,
   UpdateBudgetClassDto,
@@ -77,6 +78,18 @@ export class BudgetController {
       userId,
       id,
       body.excludeFromBudget,
+    );
+  }
+
+  @Post('remove-category')
+  async removeBudgetCategory(
+    @CurrentUserId() userId: string,
+    @Body() body: RemoveBudgetCategoryDto,
+  ) {
+    return this.budgetService.removeBudgetCategory(
+      userId,
+      body.category,
+      body.reassignTo,
     );
   }
 }
