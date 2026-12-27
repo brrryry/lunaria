@@ -13,6 +13,7 @@ import { TransactionsService } from './transactions.service.js';
 import {
   UpdateAccountDto,
   UpdateTransactionCategoryClassDto,
+  UpdateTransactionGoalDto,
 } from './transactions.dto.js';
 import { CurrentUserId } from '../auth/auth.decorators.js';
 
@@ -98,5 +99,14 @@ export class TransactionsController {
       ...dto,
       subCategory: dto.subCategory ?? undefined,
     });
+  }
+
+  @Patch(':id/goal')
+  async updateTransactionGoal(
+    @CurrentUserId() userId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateTransactionGoalDto,
+  ) {
+    return this.transactionsService.updateTransactionGoal(id, userId, dto);
   }
 }

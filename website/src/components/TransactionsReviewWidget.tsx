@@ -9,6 +9,7 @@ import {
   Filter,
   Sparkles,
 } from 'lucide-react';
+import { Money } from '@/components/ui/Money';
 
 interface TransactionsReviewWidgetProps {
   unreviewedTransactions: any[];
@@ -83,7 +84,7 @@ export const TransactionsReviewWidget: React.FC<TransactionsReviewWidgetProps> =
               Total to Review
             </span>
             <span className="text-sm font-extrabold text-amber-600 dark:text-amber-300">
-              ${totalAmount.toFixed(2)}
+              <Money amount={totalAmount} />
             </span>
           </div>
 
@@ -129,7 +130,7 @@ export const TransactionsReviewWidget: React.FC<TransactionsReviewWidgetProps> =
 
               <div className="text-right shrink-0">
                 <div className="text-xs font-bold text-slate-900 dark:text-slate-200">
-                  ${Math.abs(amount).toFixed(2)}
+                  <Money amount={Math.abs(amount)} />
                 </div>
                 <div className="mt-1 flex items-center justify-end gap-1 text-[10px] font-semibold text-indigo-600 dark:text-indigo-400 group-hover:text-indigo-700 dark:group-hover:text-indigo-300">
                   <Tag className="w-3 h-3" />

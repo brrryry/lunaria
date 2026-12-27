@@ -14,12 +14,15 @@ import {
   ArrowLeftRight,
   X,
   Download,
+  Plane,
+  Flag,
 } from 'lucide-react';
 import { isTransferOrCreditCardPayment, getTransactionDisplayCategory } from '@/lib/transactions';
 import { downloadCsv } from '@/lib/exportCsv';
 import { CategoryPickerModal } from '../CategoryPickerModal';
 import { TransactionsReviewWidget } from '../TransactionsReviewWidget';
-import type { Category } from '@lunaria/types';
+import { Overlay } from '@/components/ui/Overlay';
+import type { Category, GoalProgress } from '@lunaria/types';
 
 export interface TransactionsFilterPreset {
   category?: string;
@@ -92,16 +95,27 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
   }, [initialFilter]);
 
   const [categoriesList, setCategoriesList] = useState<Category[]>([]);
+  const [goalsList, setGoalsList] = useState<GoalProgress[]>([]);
+  const [selectedGoalFilter, setSelectedGoalFilter] = useState<string>('all');
   const [selectedTxForCategory, setSelectedTxForCategory] = useState<any | null>(null);
+  const [selectedTxForGoal, setSelectedTxForGoal] = useState<any | null>(null);
+  const [goalDraftId, setGoalDraftId] = useState<string>('');
+  const [goalDraftItemId, setGoalDraftItemId] = useState<string>('');
+  const [goalDraftExclude, setGoalDraftExclude] = useState<boolean>(true);
+  const [savingGoalTag, setSavingGoalTag] = useState(false);
   const [needsReviewOnly, setNeedsReviewOnly] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Fetch available categories from backend
+  // Fetch available categories and goals from backend
   const fetchCategories = useCallback(async () => {
     try {
       setError(null);
-      const data = await apiFetch<Category[]>('/categories');
-      setCategoriesList(data || []);
+      const [cats, goals] = await Promise.all([
+        apiFetch<Category[]>('/categories'),
+        apiFetch<GoalProgress[]>('/goals').catch(() => [] as GoalProgress[]),
+      ]);
+      setCategoriesList(cats || []);
+      setGoalsList(goals || []);
     } catch (err) {
       console.warn('Could not fetch categories from backend:', err);
       setError(err instanceof Error ? err.message : 'Failed to load categories');
@@ -194,8 +208,9 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
         (!dateRange.end || (tx.date && tx.date <= dateRange.end));
 
       const reviewMatch = !needsReviewOnly || isUnreviewedTransaction(tx);
+      const goalMatch = selectedGoalFilter === 'all' || tx.goalId === selectedGoalFilter;
 
-      return nameMatch && catMatch && accMatch && dateMatch && reviewMatch;
+      return nameMatch && catMatch && accMatch && dateMatch && reviewMatch && goalMatch;
     });
   }, [
     transactions,
@@ -204,6 +219,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
     selectedAccount,
     dateRange,
     needsReviewOnly,
+    selectedGoalFilter,
   ]);
 
   const totalSpent = filtered
@@ -236,6 +252,44 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
     } catch (err) {
       console.error('Failed to update category:', err);
       setError(err instanceof Error ? err.message : 'Failed to update category');
+    }
+  };
+
+  const openGoalTagger = (tx: any) => {
+    setSelectedTxForGoal(tx);
+    const existingGoalId = tx.goalId || '';
+    setGoalDraftId(existingGoalId);
+    setGoalDraftItemId(tx.goalBudgetItemId || '');
+    const matchedGoal = goalsList.find((g) => g.id === existingGoalId);
+    setGoalDraftExclude(
+      tx.excludeFromBudget !== undefined
+        ? Boolean(tx.excludeFromBudget)
+        : matchedGoal?.type === 'trip',
+    );
+  };
+
+  const handleSaveGoalTag = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedTxForGoal) return;
+    setSavingGoalTag(true);
+    setError(null);
+    try {
+      await apiFetch(`/transactions/${selectedTxForGoal.id}/goal`, {
+        method: 'PATCH',
+        body: {
+          goalId: goalDraftId || null,
+          goalBudgetItemId: goalDraftId && goalDraftItemId ? goalDraftItemId : null,
+          excludeFromBudget: goalDraftId ? goalDraftExclude : false,
+        },
+      });
+      setSelectedTxForGoal(null);
+      if (onTransactionsUpdated) {
+        onTransactionsUpdated();
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to tag transaction');
+    } finally {
+      setSavingGoalTag(false);
     }
   };
 
@@ -459,6 +513,30 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                 <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0 pointer-events-none group-hover:text-slate-200 transition-colors" />
               </div>
             ) : null}
+
+            {goalsList.length > 0 && (
+              <div className="flex items-center justify-between gap-1.5 px-3 py-2.5 bg-white dark:bg-[#0f1422] hover:bg-slate-50 dark:hover:bg-[#13192b] border border-slate-200 dark:border-slate-700/80 hover:border-slate-300 dark:hover:border-slate-600 rounded-xl text-xs text-slate-800 dark:text-slate-200 min-w-0 lg:w-44 shadow-sm transition-all group">
+                <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
+                  <Flag className="w-3.5 h-3.5 text-sky-500 shrink-0" />
+                  <select
+                    value={selectedGoalFilter}
+                    onChange={(e) => setSelectedGoalFilter(e.target.value)}
+                    aria-label="Filter by Goal or Trip"
+                    className="appearance-none bg-transparent focus:outline-none text-slate-900 dark:text-slate-100 font-medium cursor-pointer text-xs w-full min-w-0 truncate pr-1"
+                  >
+                    <option value="all" className="bg-white dark:bg-[#0f1422] text-slate-900 dark:text-slate-100 py-1.5">
+                      All Goals &amp; Trips
+                    </option>
+                    {goalsList.map((g) => (
+                      <option key={g.id} value={g.id} className="bg-white dark:bg-[#0f1422] text-slate-900 dark:text-slate-100 py-1.5">
+                        {g.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0 pointer-events-none" />
+              </div>
+            )}
           </div>
 
           {/* Reset Filter Button */}
@@ -576,6 +654,27 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                           <ChevronDown className="w-2.5 h-2.5 text-slate-400 dark:text-slate-500 group-hover:text-slate-600 dark:group-hover:text-slate-300 shrink-0" />
                         </button>
                         <span className="hidden sm:inline">•</span>
+                        {goalsList.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => openGoalTagger(tx)}
+                            className={`inline-flex items-center gap-1 text-[10px] sm:text-[11px] font-medium px-2 py-0.5 rounded-lg border transition-all cursor-pointer shrink-0 ${
+                              tx.goalId
+                                ? 'bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-500/30'
+                                : 'bg-slate-100/60 dark:bg-slate-800/40 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-800 hover:border-sky-500/40'
+                            }`}
+                            title="Assign to Goal or Trip budget"
+                          >
+                            {goalsList.find((g) => g.id === tx.goalId)?.type === 'trip' ? (
+                              <Plane className="w-2.5 h-2.5 shrink-0" />
+                            ) : (
+                              <Flag className="w-2.5 h-2.5 shrink-0" />
+                            )}
+                            <span className="truncate max-w-[110px]">
+                              {goalsList.find((g) => g.id === tx.goalId)?.name || 'Trip/Goal'}
+                            </span>
+                          </button>
+                        )}
                         <span className="flex items-center gap-1 text-[10px] sm:text-[11px] text-slate-500 shrink-0">
                           <Calendar className="w-3 h-3 text-slate-400 dark:text-slate-600 shrink-0" />
                           {tx.date}
@@ -630,6 +729,120 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
         onSelectCategory={handleSelectCategory}
         onCreateCategory={handleCreateCategory}
       />
+
+      {/* Goal / Trip Tagger Modal */}
+      <Overlay
+        open={Boolean(selectedTxForGoal)}
+        onClose={() => setSelectedTxForGoal(null)}
+        titleId="tx-goal-modal-title"
+        maxWidthClass="max-w-md"
+      >
+        {selectedTxForGoal && (
+          <form
+            onSubmit={handleSaveGoalTag}
+            className="rounded-2xl bg-white dark:bg-[#0e121b] border border-slate-200 dark:border-slate-800 shadow-2xl p-5 space-y-4 text-xs"
+          >
+            <div className="flex items-center justify-between">
+              <h3
+                id="tx-goal-modal-title"
+                className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2"
+              >
+                <Plane className="w-4 h-4 text-sky-500" />
+                <span>Assign to Goal / Trip</span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => setSelectedTxForGoal(null)}
+                aria-label="Close"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="text-[11px] text-slate-500 dark:text-slate-400">
+              {selectedTxForGoal.merchantName || selectedTxForGoal.name} · {selectedTxForGoal.date}
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
+                Goal or Trip
+              </label>
+              <select
+                value={goalDraftId}
+                onChange={(e) => {
+                  const nextId = e.target.value;
+                  setGoalDraftId(nextId);
+                  setGoalDraftItemId('');
+                  const matched = goalsList.find((g) => g.id === nextId);
+                  setGoalDraftExclude(matched?.type === 'trip');
+                }}
+                className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white"
+              >
+                <option value="">None (Unassigned)</option>
+                {goalsList.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.name} ({g.type === 'trip' ? 'Trip' : 'Goal'})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {goalDraftId &&
+              (goalsList.find((g) => g.id === goalDraftId)?.budgetItems.length ?? 0) > 0 && (
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
+                    Trip Sub-Budget Category
+                  </label>
+                  <select
+                    value={goalDraftItemId}
+                    onChange={(e) => setGoalDraftItemId(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white"
+                  >
+                    <option value="">General Trip Spend</option>
+                    {goalsList
+                      .find((g) => g.id === goalDraftId)
+                      ?.budgetItems.map((it) => (
+                        <option key={it.id} value={it.id}>
+                          {it.name}
+                        </option>
+                      ))}
+                  </select>
+                </div>
+              )}
+
+            {goalDraftId && (
+              <label className="flex items-center gap-2 text-[11px] text-slate-600 dark:text-slate-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={goalDraftExclude}
+                  onChange={(e) => setGoalDraftExclude(e.target.checked)}
+                />
+                <span>
+                  Exclude from regular monthly budget (recommended for trips so monthly averages stay accurate)
+                </span>
+              </label>
+            )}
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setSelectedTxForGoal(null)}
+                className="px-3.5 py-2 rounded-xl font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={savingGoalTag}
+                className="px-4 py-2 rounded-xl font-semibold text-white bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 cursor-pointer"
+              >
+                {savingGoalTag ? 'Saving...' : 'Save'}
+              </button>
+            </div>
+          </form>
+        )}
+      </Overlay>
     </div>
   );
 };

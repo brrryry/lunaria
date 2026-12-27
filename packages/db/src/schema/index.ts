@@ -13,3 +13,4 @@ export * from './notifications';
 export * from './investment-transactions';
 export * from './institution-unlinks';
 export * from './recurring-exclusions';
+export * from './goals';

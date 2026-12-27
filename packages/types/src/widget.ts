@@ -7,6 +7,7 @@ export type WidgetType =
   | 'investment_graph'
   | 'budget_progress'
   | 'recurring_expenses'
+  | 'goals_snapshot'
   | 'account_balances';
 
 export type WidgetSize = 'sm' | 'md' | 'lg' | 'full';

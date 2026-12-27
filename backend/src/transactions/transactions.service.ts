@@ -1,5 +1,12 @@
 import { Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { LunariaDb, transactions, accounts, categoryRules } from '@lunaria/db';
+import {
+  LunariaDb,
+  transactions,
+  accounts,
+  categoryRules,
+  goals,
+  goalBudgetItems,
+} from '@lunaria/db';
 import { and, desc, eq, gte, ilike, inArray, lte, or, sql } from 'drizzle-orm';
 import { DATABASE_TOKEN } from '../database/database.module.js';
 import type { TransactionFilter } from '@lunaria/types';
@@ -503,6 +510,82 @@ export class TransactionsService {
       .from(transactions)
       .where(eq(transactions.id, id))
       .limit(1);
+
+    return updated;
+  }
+
+  async updateTransactionGoal(
+    id: string,
+    userId: string,
+    dto: {
+      goalId?: string | null;
+      goalBudgetItemId?: string | null;
+      excludeFromBudget?: boolean;
+    },
+  ) {
+    const [target] = await this.db
+      .select()
+      .from(transactions)
+      .where(and(eq(transactions.id, id), eq(transactions.userId, userId)))
+      .limit(1);
+
+    if (!target) {
+      throw new NotFoundException(`Transaction ${id} not found`);
+    }
+
+    let nextGoalId: string | null = dto.goalId ?? null;
+    let nextItemId: string | null = dto.goalBudgetItemId ?? null;
+    let nextExclude = dto.excludeFromBudget;
+
+    if (nextGoalId) {
+      const [goal] = await this.db
+        .select({ id: goals.id, type: goals.type })
+        .from(goals)
+        .where(and(eq(goals.id, nextGoalId), eq(goals.userId, userId)))
+        .limit(1);
+
+      if (!goal) {
+        throw new NotFoundException(`Goal ${nextGoalId} not found`);
+      }
+
+      if (nextItemId) {
+        const [item] = await this.db
+          .select({ id: goalBudgetItems.id })
+          .from(goalBudgetItems)
+          .where(
+            and(
+              eq(goalBudgetItems.id, nextItemId),
+              eq(goalBudgetItems.goalId, nextGoalId),
+              eq(goalBudgetItems.userId, userId),
+            ),
+          )
+          .limit(1);
+        if (!item) {
+          nextItemId = null;
+        }
+      }
+
+      if (nextExclude === undefined) {
+        nextExclude = goal.type === 'trip';
+      }
+    } else {
+      nextGoalId = null;
+      nextItemId = null;
+      if (nextExclude === undefined) {
+        nextExclude = false;
+      }
+    }
+
+    const [updated] = await this.db
+      .update(transactions)
+      .set({
+        goalId: nextGoalId,
+        goalBudgetItemId: nextItemId,
+        excludeFromBudget: nextExclude,
+        updatedAt: new Date(),
+      })
+      .where(and(eq(transactions.id, id), eq(transactions.userId, userId)))
+      .returning();
 
     return updated;
   }

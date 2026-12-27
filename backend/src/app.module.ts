@@ -12,6 +12,7 @@ import { TransactionsModule } from './transactions/transactions.module.js';
 import { StocksModule } from './stocks/stocks.module.js';
 import { CategoriesModule } from './categories/categories.module.js';
 import { BudgetModule } from './budget/budget.module.js';
+import { GoalsModule } from './goals/goals.module.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
 import { AiModule } from './ai/ai.module.js';
 import { WidgetsModule } from './widgets/widgets.module.js';
@@ -38,6 +39,7 @@ import { AuditInterceptor } from './common/audit.interceptor.js';
     StocksModule,
     CategoriesModule,
     BudgetModule,
+    GoalsModule,
     NotificationsModule,
     AiModule,
     WidgetsModule,

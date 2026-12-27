@@ -13,6 +13,7 @@ import {
 
 import { apiFetch } from '@/lib/apiClient';
 import { Money } from '@/components/ui/Money';
+import { usePreferences } from '@/context/PreferencesContext';
 import { useChartPointer } from '@/hooks/useChartPointer';
 
 interface NetWorthWidgetProps {
@@ -38,6 +39,7 @@ type Timeframe = (typeof TIMEFRAMES)[number];
 export const NetWorthWidget: React.FC<NetWorthWidgetProps> = ({
   accounts = [],
 }) => {
+  const { currencySymbol, formatCompactMoney, formatMoney, preferences } = usePreferences();
   const [selectedTimeframe, setSelectedTimeframe] = useState<Timeframe>('1Y');
   const [netWorthData, setNetWorthData] = useState<NetWorthData | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(false);
@@ -125,22 +127,7 @@ export const NetWorthWidget: React.FC<NetWorthWidgetProps> = ({
     });
   }, [netWorthData]);
 
-const formatAxisMetric = (val: number): string => {
-  const abs = Math.abs(val);
-  const sign = val < 0 ? '-' : '';
-  if (abs >= 1_000_000) {
-    const formatted = (abs / 1_000_000).toFixed(abs >= 10_000_000 ? 1 : 2);
-    return `${sign}$${formatted.replace(/\.0+$/, '')}M`;
-  }
-  if (abs >= 10_000) {
-    const formatted = (abs / 1_000).toFixed(abs >= 100_000 ? 0 : 1);
-    return `${sign}$${formatted.replace(/\.0+$/, '')}k`;
-  }
-  if (abs >= 1_000) {
-    return `${sign}$${(abs / 1_000).toFixed(1).replace(/\.0$/, '')}k`;
-  }
-  return `${sign}$${Math.round(abs)}`;
-};
+const formatAxisMetric = (val: number): string => formatCompactMoney(val);
 
   // Calculate SVG curve geometry & vertical axis ticks
   const svgGeometry = useMemo(() => {
@@ -255,15 +242,22 @@ const formatAxisMetric = (val: number): string => {
         {/* Big Balance & Change */}
         <div className="flex flex-wrap items-baseline gap-2 sm:gap-3">
           {(() => {
+            const hideCents = preferences.hideCents || preferences.currency === 'JPY';
             const totalCents = Math.round(Math.abs(netWorth) * 100);
-            const whole = Math.floor(totalCents / 100).toLocaleString();
+            const whole = hideCents
+              ? Math.round(Math.abs(netWorth)).toLocaleString()
+              : Math.floor(totalCents / 100).toLocaleString();
             const cents = (totalCents % 100).toString().padStart(2, '0');
             return (
               <div className="privacy-amount text-2xl sm:text-3xl md:text-4xl font-extrabold tracking-tight text-slate-900 dark:text-white">
-                {netWorth < 0 ? '-' : ''}${whole}
-                <span className="text-slate-400 dark:text-slate-500 text-lg sm:text-xl font-medium">
-                  .{cents}
-                </span>
+                {netWorth < 0 ? '-' : ''}
+                {currencySymbol}
+                {whole}
+                {!hideCents && (
+                  <span className="text-slate-400 dark:text-slate-500 text-lg sm:text-xl font-medium">
+                    .{cents}
+                  </span>
+                )}
               </div>
             );
           })()}
@@ -306,7 +300,7 @@ const formatAxisMetric = (val: number): string => {
                 <span
                   key={idx}
                   className="leading-none truncate text-slate-500 dark:text-slate-400"
-                  title={`$${Math.round(t.value).toLocaleString()}`}
+                  title={formatMoney(Math.round(t.value))}
                 >
                   {formatAxisMetric(t.value)}
                 </span>

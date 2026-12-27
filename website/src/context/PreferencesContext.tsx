@@ -13,18 +13,20 @@ import {
 interface PreferencesContextValue {
   preferences: UserPreferences;
   isLoaded: boolean;
+  currencySymbol: string;
   hydratePreferences: () => Promise<void>;
   resetPreferences: () => void;
   updatePreferences: (patch: Partial<UserPreferences>) => Promise<boolean>;
   togglePrivacyMode: () => void;
   formatMoney: (amount: number, opts?: { showSign?: boolean }) => string;
+  formatCompactMoney: (amount: number) => string;
 }
 
 const PreferencesContext = createContext<PreferencesContextValue | undefined>(undefined);
 
 const PREFS_STORAGE_KEY = USER_STORAGE_KEYS.preferences;
 
-const CURRENCY_SYMBOLS: Record<string, string> = {
+export const CURRENCY_SYMBOLS: Record<string, string> = {
   USD: '$',
   CAD: 'CA$',
   AUD: 'A$',
@@ -155,6 +157,8 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [togglePrivacyMode]);
 
+  const currencySymbol = CURRENCY_SYMBOLS[preferences.currency] || '$';
+
   const formatMoney = useCallback(
     (amount: number, opts?: { showSign?: boolean }) => {
       const symbol = CURRENCY_SYMBOLS[preferences.currency] || '$';
@@ -171,16 +175,37 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
     [preferences.currency, preferences.hideCents],
   );
 
+  const formatCompactMoney = useCallback(
+    (amount: number) => {
+      const symbol = CURRENCY_SYMBOLS[preferences.currency] || '$';
+      const abs = Math.abs(Number(amount) || 0);
+      const sign = amount < 0 ? '-' : '';
+      if (abs >= 1_000_000) {
+        return `${sign}${symbol}${(abs / 1_000_000).toFixed(1).replace(/\.0+$/, '')}M`;
+      }
+      if (abs >= 10_000) {
+        return `${sign}${symbol}${(abs / 1_000).toFixed(0)}k`;
+      }
+      if (abs >= 1_000) {
+        return `${sign}${symbol}${(abs / 1_000).toFixed(1).replace(/\.0$/, '')}k`;
+      }
+      return `${sign}${symbol}${Math.round(abs)}`;
+    },
+    [preferences.currency],
+  );
+
   return (
     <PreferencesContext.Provider
       value={{
         preferences,
         isLoaded,
+        currencySymbol,
         hydratePreferences,
         resetPreferences,
         updatePreferences,
         togglePrivacyMode,
         formatMoney,
+        formatCompactMoney,
       }}
     >
       {children}

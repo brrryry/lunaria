@@ -8,6 +8,7 @@ import {
   Repeat,
   TrendingUp,
   Target,
+  Flag,
   ArrowLeftRight,
   Landmark,
   Settings,
@@ -42,6 +43,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'recurring', label: 'Recurring', icon: Repeat },
     { id: 'investments', label: 'Investments', icon: TrendingUp },
     { id: 'budget', label: 'Monthly Budget', icon: Target },
+    { id: 'goals', label: 'Goals & Trips', icon: Flag },
     { id: 'cashflow', label: 'Cash Flow', icon: ArrowLeftRight },
     { id: 'accounts', label: 'Accounts', icon: Landmark },
   ];

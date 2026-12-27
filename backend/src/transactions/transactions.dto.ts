@@ -36,3 +36,17 @@ export class UpdateTransactionCategoryClassDto {
   @IsBoolean()
   applyToAllMerchant?: boolean;
 }
+
+export class UpdateTransactionGoalDto {
+  @IsOptional()
+  @IsString()
+  goalId?: string | null;
+
+  @IsOptional()
+  @IsString()
+  goalBudgetItemId?: string | null;
+
+  @IsOptional()
+  @IsBoolean()
+  excludeFromBudget?: boolean;
+}

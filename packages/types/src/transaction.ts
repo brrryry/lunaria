@@ -12,6 +12,9 @@ export interface Transaction {
   category: string;
   subCategory?: string | null;
   pending: boolean;
+  excludeFromBudget?: boolean;
+  goalId?: string | null;
+  goalBudgetItemId?: string | null;
   notes?: string | null;
   tags?: string[];
   logoUrl?: string | null;

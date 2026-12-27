@@ -8,3 +8,4 @@ export * from './category.js';
 export * from './category-mapper.js';
 export * from './budget.js';
 export * from './recurring.js';
+export * from './goal.js';

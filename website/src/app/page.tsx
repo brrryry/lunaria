@@ -10,9 +10,11 @@ import { RecentTransactionsWidget } from '@/components/widgets/RecentTransaction
 import { SpendingBreakdownWidget } from '@/components/widgets/SpendingBreakdownWidget';
 import { BudgetSnapshotWidget } from '@/components/widgets/BudgetSnapshotWidget';
 import { UpcomingBillsWidget } from '@/components/widgets/UpcomingBillsWidget';
+import { GoalsSnapshotWidget } from '@/components/widgets/GoalsSnapshotWidget';
 import { TransactionsView, TransactionsFilterPreset } from '@/components/views/TransactionsView';
 import { InvestmentsView } from '@/components/views/InvestmentsView';
 import { BudgetView } from '@/components/views/BudgetView';
+import { GoalsView } from '@/components/views/GoalsView';
 import { CashFlowView } from '@/components/views/CashFlowView';
 import { RecurringView } from '@/components/views/RecurringView';
 import { AccountsView } from '@/components/views/AccountsView';
@@ -54,9 +56,10 @@ const DEFAULT_WIDGETS: WidgetConfig[] = [
   { id: 'budget_progress', type: 'budget_progress', title: 'Budget Snapshot', size: 'md', order: 1, visible: true },
   { id: 'recent_transactions', type: 'recent_transactions', title: 'Recent Activity', size: 'md', order: 2, visible: true },
   { id: 'recurring_expenses', type: 'recurring_expenses', title: 'Recurring & Bills', size: 'full', order: 3, visible: true },
-  { id: 'cash_flow', type: 'cash_flow', title: 'Cash Flow', size: 'md', order: 4, visible: false },
-  { id: 'spending_summary', type: 'spending_summary', title: 'Spending Breakdown', size: 'md', order: 5, visible: false },
-  { id: 'investment_graph', type: 'investment_graph', title: 'Investments', size: 'md', order: 6, visible: false },
+  { id: 'goals_snapshot', type: 'goals_snapshot', title: 'Goals & Trips', size: 'md', order: 4, visible: true },
+  { id: 'cash_flow', type: 'cash_flow', title: 'Cash Flow', size: 'md', order: 5, visible: false },
+  { id: 'spending_summary', type: 'spending_summary', title: 'Spending Breakdown', size: 'md', order: 6, visible: false },
+  { id: 'investment_graph', type: 'investment_graph', title: 'Investments', size: 'md', order: 7, visible: false },
 ];
 
 const WIDGET_TARGET_TAB: Record<string, { tab: string; label: string }> = {
@@ -67,6 +70,7 @@ const WIDGET_TARGET_TAB: Record<string, { tab: string; label: string }> = {
   recent_transactions: { tab: 'transactions', label: 'Transactions' },
   budget_progress: { tab: 'budget', label: 'Budget' },
   recurring_expenses: { tab: 'recurring', label: 'Recurring' },
+  goals_snapshot: { tab: 'goals', label: 'Goals & Trips' },
 };
 
 const VALID_TABS = [
@@ -75,6 +79,7 @@ const VALID_TABS = [
   'recurring',
   'investments',
   'budget',
+  'goals',
   'cashflow',
   'accounts',
   'settings',
@@ -460,6 +465,13 @@ export default function DashboardPage() {
             }}
           />
         );
+      case 'goals':
+        return (
+          <GoalsView
+            accounts={accounts}
+            onRefresh={() => fetchDashboardData()}
+          />
+        );
       case 'cashflow':
         return (
           <CashFlowView
@@ -521,6 +533,8 @@ export default function DashboardPage() {
               return <BudgetSnapshotWidget onNavigate={handleSelectTab} />;
             case 'recurring_expenses':
               return <UpcomingBillsWidget onNavigate={handleSelectTab} />;
+            case 'goals_snapshot':
+              return <GoalsSnapshotWidget onNavigate={handleSelectTab} />;
             default:
               return null;
           }

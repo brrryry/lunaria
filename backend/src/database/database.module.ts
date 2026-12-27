@@ -51,6 +51,44 @@ export class DatabaseModule implements OnModuleInit {
           created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
         CREATE INDEX IF NOT EXISTS idx_transaction_rules_user ON transaction_rules(user_id);
+        CREATE TABLE IF NOT EXISTS goals (
+          id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+          user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          name TEXT NOT NULL,
+          type TEXT NOT NULL DEFAULT 'savings',
+          icon TEXT NOT NULL DEFAULT 'target',
+          color TEXT NOT NULL DEFAULT '#a855f7',
+          target_amount DOUBLE PRECISION NOT NULL,
+          target_date DATE,
+          monthly_contribution DOUBLE PRECISION,
+          funding_mode TEXT NOT NULL DEFAULT 'manual',
+          linked_account_id UUID REFERENCES accounts(id) ON DELETE SET NULL,
+          account_allocation_percent DOUBLE PRECISION NOT NULL DEFAULT 100,
+          linked_budget_category TEXT,
+          manual_amount DOUBLE PRECISION NOT NULL DEFAULT 0,
+          trip_start_date DATE,
+          trip_end_date DATE,
+          trip_currency TEXT,
+          is_archived BOOLEAN NOT NULL DEFAULT FALSE,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+        CREATE INDEX IF NOT EXISTS idx_goals_user ON goals(user_id);
+        CREATE TABLE IF NOT EXISTS goal_budget_items (
+          id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+          goal_id UUID NOT NULL REFERENCES goals(id) ON DELETE CASCADE,
+          user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          name TEXT NOT NULL,
+          planned_amount DOUBLE PRECISION NOT NULL DEFAULT 0,
+          sort_order INTEGER NOT NULL DEFAULT 0,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+        CREATE INDEX IF NOT EXISTS idx_goal_budget_items_goal ON goal_budget_items(goal_id);
+        ALTER TABLE transactions
+          ADD COLUMN IF NOT EXISTS goal_id UUID REFERENCES goals(id) ON DELETE SET NULL,
+          ADD COLUMN IF NOT EXISTS goal_budget_item_id UUID REFERENCES goal_budget_items(id) ON DELETE SET NULL;
+        CREATE INDEX IF NOT EXISTS idx_transactions_goal ON transactions(user_id, goal_id);
       `);
       this.logger.log('Verified additive database columns and tables on startup.');
     } catch (err) {
