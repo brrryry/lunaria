@@ -164,12 +164,13 @@ export class CategoriesService {
         });
       }
     } else {
-      // For custom categories: verify ownership and delete
       if (target.userId !== userId) {
-        throw new BadRequestException('Cannot delete category belonging to another user');
+        throw new NotFoundException('Category not found');
       }
 
-      await this.db.delete(categories).where(eq(categories.id, categoryId));
+      await this.db
+        .delete(categories)
+        .where(and(eq(categories.id, categoryId), eq(categories.userId, userId)));
     }
 
     // Reassign transactions for this user currently tagged with the old category
@@ -281,9 +282,8 @@ export class CategoriesService {
       return customCopy;
     }
 
-    // If it's the user's custom category:
     if (target.userId !== userId) {
-      throw new BadRequestException('Cannot edit category belonging to another user');
+      throw new NotFoundException('Category not found');
     }
 
     const [updated] = await this.db
@@ -295,7 +295,7 @@ export class CategoriesService {
         icon: dto.icon || target.icon,
         updatedAt: new Date(),
       })
-      .where(eq(categories.id, categoryId))
+      .where(and(eq(categories.id, categoryId), eq(categories.userId, userId)))
       .returning();
 
     // If name changed, synchronize transactions and rules

@@ -1,14 +1,26 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'crypto';
+import { isDevOrTest } from './startup-config.js';
 
 @Injectable()
 export class EncryptionService {
   private readonly key: Buffer;
 
   constructor(private readonly configService: ConfigService) {
+    const configuredKey = this.configService.get<string>('ENCRYPTION_KEY') || '';
+    if (
+      !isDevOrTest() &&
+      (!configuredKey ||
+        configuredKey.length < 32 ||
+        configuredKey.startsWith('0123456789abcdef'))
+    ) {
+      throw new Error(
+        'ENCRYPTION_KEY must be set to a cryptographically random value of at least 32 characters',
+      );
+    }
     const rawKey =
-      this.configService.get<string>('ENCRYPTION_KEY') ||
+      configuredKey ||
       '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
     // Ensure exactly 32 bytes for AES-256 regardless of raw passphrase or hex format
     this.key = createHash('sha256').update(rawKey).digest();
@@ -40,7 +52,13 @@ export class EncryptionService {
     const tag = Buffer.from(tagHex, 'hex');
     const encrypted = Buffer.from(encryptedHex, 'hex');
 
-    const decipher = createDecipheriv('aes-256-gcm', this.key, iv);
+    if (iv.length !== 12 || tag.length !== 16) {
+      throw new Error('Invalid ciphertext format');
+    }
+
+    const decipher = createDecipheriv('aes-256-gcm', this.key, iv, {
+      authTagLength: 16,
+    });
     decipher.setAuthTag(tag);
 
     const decrypted = Buffer.concat([

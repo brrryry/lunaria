@@ -10,9 +10,13 @@ import * as crypto from 'crypto';
 import jwt from 'jsonwebtoken';
 import { DATABASE_TOKEN } from '../database/database.module.js';
 import { EncryptionService } from '../common/encryption.service.js';
+import { isDevOrTest } from '../common/startup-config.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { PlaidClientService } from './plaid-client.service.js';
 import { PlaidSyncService } from './plaid-sync.service.js';
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const MAX_KEY_CACHE_SIZE = 50;
 
 @Injectable()
 export class PlaidWebhookService {
@@ -32,11 +36,11 @@ export class PlaidWebhookService {
     verificationHeader?: string,
     rawBody: string = '',
   ): Promise<boolean> {
-    const isProd = process.env.NODE_ENV === 'production';
+    const verificationRequired = !isDevOrTest() || process.env.PLAID_ENV === 'production';
 
     if (!verificationHeader) {
-      if (isProd) {
-        this.logger.error('Plaid webhook missing plaid-verification header in production');
+      if (verificationRequired) {
+        this.logger.error('Plaid webhook missing plaid-verification header');
         throw new UnauthorizedException('Missing Plaid verification signature');
       } else {
         this.logger.warn(
@@ -48,7 +52,13 @@ export class PlaidWebhookService {
 
     try {
       const decoded = jwt.decode(verificationHeader, { complete: true }) as any;
-      if (!decoded || !decoded.header || !decoded.header.kid) {
+      if (
+        !decoded ||
+        !decoded.header ||
+        decoded.header.alg !== 'ES256' ||
+        typeof decoded.header.kid !== 'string' ||
+        !UUID_REGEX.test(decoded.header.kid)
+      ) {
         throw new UnauthorizedException('Malformed Plaid verification header');
       }
 
@@ -64,7 +74,14 @@ export class PlaidWebhookService {
         const jwk = keyResponse.data.key;
         const keyObject = crypto.createPublicKey({ key: jwk as any, format: 'jwk' });
         pem = keyObject.export({ type: 'spki', format: 'pem' }) as string;
-        // Cache key for 24 hours
+        if (this.keyCache.has(kid)) {
+          this.keyCache.delete(kid);
+        } else if (this.keyCache.size >= MAX_KEY_CACHE_SIZE) {
+          const oldestKey = this.keyCache.keys().next().value;
+          if (oldestKey !== undefined) {
+            this.keyCache.delete(oldestKey);
+          }
+        }
         this.keyCache.set(kid, { pem, expiresAt: Date.now() + 24 * 60 * 60 * 1000 });
       }
 

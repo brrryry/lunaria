@@ -778,41 +778,46 @@ export class BudgetService {
 
       const futureMonths = Array.from(futureMonthsSet).sort();
 
+      const dedupedEntryMap = new Map<string, UpdateBudgetDto['entries'][number]>();
       for (const entry of entries) {
-        const updateSet: Record<string, any> = {
-          budgetedAmount: Number(entry.budgetedAmount) || 0,
-          updatedAt: new Date(),
-        };
-        if (entry.rolloverEnabled !== undefined) {
-          updateSet.rolloverEnabled = Boolean(entry.rolloverEnabled);
-        }
-        if (entry.sinkingFundTarget !== undefined) {
-          updateSet.sinkingFundTarget = entry.sinkingFundTarget;
-        }
+        dedupedEntryMap.set(`${entry.type || 'expense'}:${entry.category}`, entry);
+      }
 
-        for (const futureMonth of futureMonths) {
-          await this.db
-            .insert(categoryBudgets)
-            .values({
-              userId,
-              month: futureMonth,
-              category: entry.category,
-              subCategory: entry.subCategory || null,
-              type: entry.type || 'expense',
-              budgetedAmount: Number(entry.budgetedAmount) || 0,
-              rolloverEnabled: Boolean(entry.rolloverEnabled),
-              sinkingFundTarget: entry.sinkingFundTarget ?? null,
-            })
-            .onConflictDoUpdate({
-              target: [
-                categoryBudgets.userId,
-                categoryBudgets.month,
-                categoryBudgets.category,
-                categoryBudgets.type,
-              ],
-              set: updateSet,
-            });
-        }
+      const now = new Date();
+      const rows = Array.from(dedupedEntryMap.values()).flatMap((entry) =>
+        futureMonths.map((futureMonth) => ({
+          userId,
+          month: futureMonth,
+          category: entry.category,
+          subCategory: entry.subCategory || null,
+          type: entry.type || 'expense',
+          budgetedAmount: Number(entry.budgetedAmount) || 0,
+          rolloverEnabled: Boolean(entry.rolloverEnabled),
+          sinkingFundTarget: entry.sinkingFundTarget ?? null,
+          updatedAt: now,
+        })),
+      );
+
+      const CHUNK_SIZE = 200;
+      for (let i = 0; i < rows.length; i += CHUNK_SIZE) {
+        const chunk = rows.slice(i, i + CHUNK_SIZE);
+        await this.db
+          .insert(categoryBudgets)
+          .values(chunk)
+          .onConflictDoUpdate({
+            target: [
+              categoryBudgets.userId,
+              categoryBudgets.month,
+              categoryBudgets.category,
+              categoryBudgets.type,
+            ],
+            set: {
+              budgetedAmount: sql`excluded.budgeted_amount`,
+              rolloverEnabled: sql`excluded.rollover_enabled`,
+              sinkingFundTarget: sql`excluded.sinking_fund_target`,
+              updatedAt: sql`excluded.updated_at`,
+            },
+          });
       }
 
       this.logger.log(

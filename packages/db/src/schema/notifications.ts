@@ -1,4 +1,4 @@
-import { pgTable, uuid, text, boolean, numeric, timestamp, jsonb, varchar } from 'drizzle-orm/pg-core';
+import { index, pgTable, uuid, text, boolean, numeric, timestamp, jsonb, varchar } from 'drizzle-orm/pg-core';
 import { users } from './users';
 
 export const notificationPreferences = pgTable('notification_preferences', {
@@ -69,22 +69,32 @@ export const notificationPreferences = pgTable('notification_preferences', {
     .notNull(),
 });
 
-export const notifications = pgTable('notifications', {
-  id: uuid('id').defaultRandom().primaryKey(),
-  userId: uuid('user_id')
-    .references(() => users.id, { onDelete: 'cascade' })
-    .notNull(),
-  type: varchar('type', { length: 64 }).notNull(),
-  title: varchar('title', { length: 255 }).notNull(),
-  message: text('message').notNull(),
-  metadata: jsonb('metadata').$type<Record<string, any>>(),
-  isRead: boolean('is_read').default(false).notNull(),
-  isDismissed: boolean('is_dismissed').default(false).notNull(),
-  channel: varchar('channel', { length: 32 }).default('in_app').notNull(),
-  createdAt: timestamp('created_at', { withTimezone: true })
-    .defaultNow()
-    .notNull(),
-});
+export const notifications = pgTable(
+  'notifications',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    userId: uuid('user_id')
+      .references(() => users.id, { onDelete: 'cascade' })
+      .notNull(),
+    type: varchar('type', { length: 64 }).notNull(),
+    title: varchar('title', { length: 255 }).notNull(),
+    message: text('message').notNull(),
+    metadata: jsonb('metadata').$type<Record<string, any>>(),
+    isRead: boolean('is_read').default(false).notNull(),
+    isDismissed: boolean('is_dismissed').default(false).notNull(),
+    channel: varchar('channel', { length: 32 }).default('in_app').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    index('idx_notifications_user_dismissed_created').on(
+      table.userId,
+      table.isDismissed,
+      table.createdAt,
+    ),
+  ],
+);
 
 export const pushSubscriptions = pgTable('push_subscriptions', {
   id: uuid('id').defaultRandom().primaryKey(),
