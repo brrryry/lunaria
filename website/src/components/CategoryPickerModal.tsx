@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   X,
   Tag,
@@ -46,12 +46,18 @@ export const CategoryPickerModal: React.FC<CategoryPickerModalProps> = ({
   onCreateCategory,
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
-  const [applyToAllMerchant, setApplyToAllMerchant] = useState(true);
+  const [applyToAllMerchant, setApplyToAllMerchant] = useState(false);
   const [isCreatingNew, setIsCreatingNew] = useState(false);
   const [newCategoryName, setNewCategoryName] = useState('');
   const [newCategoryGroup, setNewCategoryGroup] = useState('Custom Categories');
   const [newCategoryColor, setNewCategoryColor] = useState(PRESET_COLORS[0]);
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (isOpen) {
+      setApplyToAllMerchant(false);
+    }
+  }, [isOpen, transaction?.id]);
 
   const merchantName = transaction?.merchantName || transaction?.name || 'this merchant';
 
