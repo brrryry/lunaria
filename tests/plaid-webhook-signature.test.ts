@@ -63,14 +63,15 @@ describe('PlaidWebhookService.verifyWebhookSignature', () => {
   });
 
   it('accepts a valid ES256 signed JWT with matching rawBody SHA-256', async () => {
+    const keyId = '11111111-1111-4111-8111-111111111111';
     const { privateKey, jwk } = generateEcKeyPair();
-    const { service, webhookVerificationKeyGet } = createService({ 'key-1': jwk });
+    const { service, webhookVerificationKeyGet } = createService({ [keyId]: jwk });
     const rawBody = JSON.stringify({ webhook_type: 'TRANSACTIONS', item_id: 'item-1' });
-    const token = signWebhookJwt(privateKey, rawBody, { kid: 'key-1' });
+    const token = signWebhookJwt(privateKey, rawBody, { kid: keyId });
 
     await expect(service.verifyWebhookSignature(token, rawBody)).resolves.toBe(true);
     expect(webhookVerificationKeyGet).toHaveBeenCalledTimes(1);
-    expect(webhookVerificationKeyGet).toHaveBeenCalledWith({ key_id: 'key-1' });
+    expect(webhookVerificationKeyGet).toHaveBeenCalledWith({ key_id: keyId });
   });
 
   it('rejects tampered rawBody', async () => {
@@ -110,17 +111,19 @@ describe('PlaidWebhookService.verifyWebhookSignature', () => {
   });
 
   it('caches key lookups per kid', async () => {
+    const kidA = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const kidB = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
     const first = generateEcKeyPair();
     const second = generateEcKeyPair();
     const { service, webhookVerificationKeyGet } = createService({
-      'kid-a': first.jwk,
-      'kid-b': second.jwk,
+      [kidA]: first.jwk,
+      [kidB]: second.jwk,
     });
     const rawBody = JSON.stringify({ ok: true });
 
-    const tokenA1 = signWebhookJwt(first.privateKey, rawBody, { kid: 'kid-a' });
-    const tokenA2 = signWebhookJwt(first.privateKey, rawBody, { kid: 'kid-a' });
-    const tokenB = signWebhookJwt(second.privateKey, rawBody, { kid: 'kid-b' });
+    const tokenA1 = signWebhookJwt(first.privateKey, rawBody, { kid: kidA });
+    const tokenA2 = signWebhookJwt(first.privateKey, rawBody, { kid: kidA });
+    const tokenB = signWebhookJwt(second.privateKey, rawBody, { kid: kidB });
 
     await expect(service.verifyWebhookSignature(tokenA1, rawBody)).resolves.toBe(true);
     await expect(service.verifyWebhookSignature(tokenA2, rawBody)).resolves.toBe(true);
@@ -128,7 +131,7 @@ describe('PlaidWebhookService.verifyWebhookSignature', () => {
 
     await expect(service.verifyWebhookSignature(tokenB, rawBody)).resolves.toBe(true);
     expect(webhookVerificationKeyGet).toHaveBeenCalledTimes(2);
-    expect(webhookVerificationKeyGet).toHaveBeenNthCalledWith(2, { key_id: 'kid-b' });
+    expect(webhookVerificationKeyGet).toHaveBeenNthCalledWith(2, { key_id: kidB });
   });
 
   it('rejects missing verification header in production', async () => {

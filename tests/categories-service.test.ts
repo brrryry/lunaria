@@ -197,14 +197,14 @@ describe('CategoriesService', () => {
       );
     });
 
-    it('throws BadRequestException when deleting another user custom category', async () => {
+    it('throws NotFoundException when deleting another user custom category', async () => {
       const { db, deleted } = createMockDb({
         categories: [{ id: 'cat-1', userId: 'other-user', name: 'Private', isSystem: false }],
       });
       const service = new CategoriesService(db);
 
       await expect(service.deleteCategory('user-1', 'cat-1')).rejects.toThrow(
-        BadRequestException,
+        NotFoundException,
       );
       expect(deleted).toHaveLength(0);
     });
@@ -251,7 +251,7 @@ describe('CategoriesService', () => {
   });
 
   describe('updateCategory', () => {
-    it('throws BadRequestException when editing another user custom category', async () => {
+    it('throws NotFoundException when editing another user custom category', async () => {
       const { db, updated } = createMockDb({
         categories: [{ id: 'cat-1', userId: 'other-user', name: 'Other', isSystem: false }],
       });
@@ -259,7 +259,7 @@ describe('CategoriesService', () => {
 
       await expect(
         service.updateCategory('user-1', 'cat-1', { name: 'Hijacked' }),
-      ).rejects.toThrow(BadRequestException);
+      ).rejects.toThrow(NotFoundException);
       expect(updated.categories).toBeUndefined();
     });
 

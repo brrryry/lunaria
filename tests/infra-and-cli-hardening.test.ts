@@ -385,7 +385,10 @@ describe.runIf(Boolean(USABLE_BASH))('scripts/deploy-nas.sh hardening', () => {
 
       const dockerCalls = parseArgvLog(dockerLog);
       expect(
-        dockerCalls.some((args) => args.join(' ') === 'compose up -d --build --remove-orphans'),
+        dockerCalls.some((args) => args.join(' ') === 'compose -f docker-compose.yml build'),
+      ).toBe(true);
+      expect(
+        dockerCalls.some((args) => args.join(' ') === 'compose -f compose.yaml up -d --remove-orphans'),
       ).toBe(true);
     });
   });

@@ -2,10 +2,11 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { lastValueFrom, of } from '../backend/node_modules/rxjs/dist/cjs/index.js';
 import { AuditInterceptor } from '../backend/src/common/audit.interceptor';
 
-function createContext(req: Record<string, any>) {
+function createContext(req: Record<string, any>, statusCode = 200) {
   return {
     switchToHttp: () => ({
       getRequest: () => req,
+      getResponse: () => ({ statusCode }),
     }),
   } as any;
 }
@@ -58,7 +59,7 @@ describe('AuditInterceptor', () => {
     const interceptor = new AuditInterceptor(db);
     const result = await lastValueFrom(
       interceptor.intercept(
-        createContext({ method: 'GET', url: '/api/categories' }),
+        createContext({ method: 'GET', url: '/api/widgets' }),
         createNext({ items: [] }),
       ),
     );
@@ -97,9 +98,10 @@ describe('AuditInterceptor', () => {
         ipAddress: '127.0.0.1',
         userAgent: 'vitest-agent',
         metadata: {
-          query: { limit: '10' },
-          params: { id: 'abc' },
+          statusCode: 200,
           authMethod: 'jwt',
+          paramKeys: ['id'],
+          queryKeys: ['limit'],
         },
       });
     },
