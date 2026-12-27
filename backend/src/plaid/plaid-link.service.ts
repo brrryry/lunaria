@@ -40,7 +40,6 @@ export interface PlaidLinkMetadata {
 @Injectable()
 export class PlaidLinkService {
   private readonly logger = new Logger(PlaidLinkService.name);
-  private unlinkTableEnsured = false;
 
   constructor(
     private readonly config: ConfigService,
@@ -77,25 +76,6 @@ export class PlaidLinkService {
       throw new NotFoundException(`Plaid item ${itemId} not found`);
     }
     return item;
-  }
-
-  private async ensureInstitutionUnlinksTable() {
-    if (this.unlinkTableEnsured) return;
-    try {
-      await this.db.execute(sql`
-        CREATE TABLE IF NOT EXISTS institution_unlink_history (
-          id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-          user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-          institution_id TEXT NOT NULL,
-          institution_name TEXT NOT NULL,
-          unlinked_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-        );
-        CREATE INDEX IF NOT EXISTS idx_unlink_user_inst_time ON institution_unlink_history(user_id, institution_id, unlinked_at);
-      `);
-      this.unlinkTableEnsured = true;
-    } catch (err) {
-      this.logger.warn(`Could not verify institution_unlink_history table: ${err}`);
-    }
   }
 
   private getPlaidWebhookUrl(): string | undefined {
@@ -312,7 +292,6 @@ export class PlaidLinkService {
 
     let recentUnlinks: Array<{ institutionId: string; institutionName: string }> = [];
     try {
-      await this.ensureInstitutionUnlinksTable();
       recentUnlinks = await this.db
         .select()
         .from(institutionUnlinkHistory)
@@ -516,7 +495,6 @@ export class PlaidLinkService {
     // Record unlink in institutionUnlinkHistory before deletion to enforce churn limits
     try {
       if (item.institutionId || item.institutionName) {
-        await this.ensureInstitutionUnlinksTable();
         await this.db.insert(institutionUnlinkHistory).values({
           userId,
           institutionId: item.institutionId || 'unknown',

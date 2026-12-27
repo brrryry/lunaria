@@ -24,10 +24,6 @@ export interface UpdateCategoryDto {
   icon?: string;
 }
 
-export interface DeleteCategoryDto {
-  reassignTo?: string;
-}
-
 export interface CategoryRule {
   id: string;
   userId: string;
@@ -58,30 +54,4 @@ export const SYSTEM_DEFAULT_CATEGORIES: readonly SystemCategoryDefinition[] = [
   { name: 'Direct Deposit / Income', group: 'Income', color: '#22c55e', icon: 'arrow-down-circle' },
   { name: 'Savings & Investments', group: 'Financial', color: '#3b82f6', icon: 'trending-up' },
 ] as const;
-
-export interface UpdateTransactionCategoryDto {
-  category: string;
-  subCategory?: string;
-  applyToAllMerchant?: boolean;
-}
-
-export type TransactionRuleMatchField = 'merchant' | 'name' | 'any';
-
-export interface TransactionRule {
-  id: string;
-  userId: string;
-  matchField: TransactionRuleMatchField;
-  matchValue: string;
-  assignCategory?: string | null;
-  excludeFromBudget: boolean;
-  enabled: boolean;
-  createdAt: Date | string;
-}
-
-export interface CreateTransactionRuleDto {
-  matchField?: TransactionRuleMatchField;
-  matchValue: string;
-  assignCategory?: string;
-  excludeFromBudget?: boolean;
-}
 

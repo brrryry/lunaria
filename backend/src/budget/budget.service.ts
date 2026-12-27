@@ -16,6 +16,7 @@ import {
   BudgetEnvelopeTransaction,
   UpdateBudgetDto,
   normalizePlaidCategory,
+  isTransferOrCreditCardPayment,
 } from '@lunaria/types';
 import { DATABASE_TOKEN } from '../database/database.module.js';
 import { loadUserPreferences } from '../common/user-preferences.util.js';
@@ -442,7 +443,7 @@ export class BudgetService {
     for (const tx of monthTransactions) {
       if ((tx as any).excludeFromBudget) continue;
       if (prefs.includePendingInBudget === false && (tx as any).pending) continue;
-      if (this.isTransferOrCreditCardPayment(tx)) continue;
+      if (isTransferOrCreditCardPayment(tx)) continue;
 
       const amt = Number(tx.amount) || 0;
       const cat = resolveTxCategory(tx);
@@ -471,7 +472,7 @@ export class BudgetService {
     for (const tx of prior3Transactions) {
       if ((tx as any).excludeFromBudget) continue;
       if (prefs.includePendingInBudget === false && (tx as any).pending) continue;
-      if (this.isTransferOrCreditCardPayment(tx)) continue;
+      if (isTransferOrCreditCardPayment(tx)) continue;
       const txMonth = tx.date ? String(tx.date).substring(0, 7) : '';
       if (txMonth) priorMonthsPresent.add(txMonth);
       const amt = Number(tx.amount) || 0;

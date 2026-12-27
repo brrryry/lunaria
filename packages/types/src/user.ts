@@ -55,10 +55,3 @@ export interface User {
   createdAt: Date;
   updatedAt: Date;
 }
-
-export interface UserSession {
-  userId: string;
-  email: string;
-  token?: string;
-  user?: User;
-}

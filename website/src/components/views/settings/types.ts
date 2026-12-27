@@ -47,26 +47,6 @@ export interface NotificationPreferences {
   expenseAlertPush: boolean;
   expenseMinAmount: string | number;
 
-  txNeedReview: boolean;
-  txNeedReviewEmail: boolean;
-  txNeedReviewPush: boolean;
-
-  receiptImportError: boolean;
-  receiptImportErrorEmail: boolean;
-  receiptImportErrorPush: boolean;
-
-  receiptImported: boolean;
-  receiptImportedEmail: boolean;
-  receiptImportedPush: boolean;
-
-  receiptMatched: boolean;
-  receiptMatchedEmail: boolean;
-  receiptMatchedPush: boolean;
-
-  dailyTopMovers: boolean;
-  dailyTopMoversEmail: boolean;
-  dailyTopMoversPush: boolean;
-
   budgetExceeded: boolean;
   budgetExceededEmail: boolean;
   budgetExceededPush: boolean;
@@ -93,26 +73,6 @@ export const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferences = {
   expenseAlertEmail: true,
   expenseAlertPush: true,
   expenseMinAmount: '500.00',
-
-  txNeedReview: true,
-  txNeedReviewEmail: true,
-  txNeedReviewPush: true,
-
-  receiptImportError: true,
-  receiptImportErrorEmail: true,
-  receiptImportErrorPush: true,
-
-  receiptImported: true,
-  receiptImportedEmail: true,
-  receiptImportedPush: true,
-
-  receiptMatched: true,
-  receiptMatchedEmail: true,
-  receiptMatchedPush: true,
-
-  dailyTopMovers: true,
-  dailyTopMoversEmail: true,
-  dailyTopMoversPush: true,
 
   budgetExceeded: true,
   budgetExceededEmail: true,

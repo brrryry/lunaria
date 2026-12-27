@@ -1,4 +1,4 @@
-import { doublePrecision, index, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { doublePrecision, index, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 import { users } from './users';
 import { accounts } from './accounts';
 
@@ -25,7 +25,6 @@ export const investmentTransactions = pgTable(
     index('idx_invest_tx_user').on(table.userId),
     index('idx_invest_tx_account').on(table.accountId),
     index('idx_invest_tx_date').on(table.userId, table.date),
-    uniqueIndex('idx_invest_tx_plaid_id').on(table.plaidInvestmentTransactionId),
   ],
 );
 

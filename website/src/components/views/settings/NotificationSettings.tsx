@@ -487,161 +487,43 @@ export const NotificationSettings: React.FC = () => {
           </div>
 
           {/* Transactions that need review */}
-          <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <div className="text-xs font-semibold text-slate-900 dark:text-white">Transactions that need review</div>
-              <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                Receive a notification if you have any new transactions that need review.
-              </div>
-            </div>
-            <div className="self-end sm:self-auto">
-              <ChannelToggleButtons
-                emailKey="txNeedReviewEmail"
-                pushKey="txNeedReviewPush"
-                emailEnabled={prefs.txNeedReviewEmail}
-                pushEnabled={prefs.txNeedReviewPush}
-                onToggle={updatePreference}
-              />
-            </div>
-          </div>
         </div>
       </div>
 
-      {/* 4. Receipts */}
+      {/* 4. Budget */}
       <div className="glass-panel rounded-2xl p-6 space-y-4">
         <div>
           <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-            <Receipt className="w-4 h-4 text-amber-500 dark:text-amber-400" />
-            <span>Receipts</span>
+            <DollarSign className="w-4 h-4 text-rose-500 dark:text-rose-400" />
+            <span>Budget</span>
           </h3>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            Email receipt matching and forwarding notifications
-          </p>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Category spending limits with anti-spam protection</p>
         </div>
 
-        <div className="space-y-3">
-          <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
-              <div className="text-xs font-semibold text-slate-900 dark:text-white">Receipt import error</div>
+              <div className="text-xs font-semibold text-slate-900 dark:text-white">Budget exceeded</div>
               <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                Receive a notification when there is an error when trying to forward a receipt from your verified email(s).
+                You&apos;ll receive an alert when you exceed your monthly budget in any category.
               </div>
             </div>
             <div className="self-end sm:self-auto">
               <ChannelToggleButtons
-                emailKey="receiptImportErrorEmail"
-                pushKey="receiptImportErrorPush"
-                emailEnabled={prefs.receiptImportErrorEmail}
-                pushEnabled={prefs.receiptImportErrorPush}
+                emailKey="budgetExceededEmail"
+                pushKey="budgetExceededPush"
+                emailEnabled={prefs.budgetExceededEmail}
+                pushEnabled={prefs.budgetExceededPush}
                 onToggle={updatePreference}
               />
             </div>
           </div>
 
-          <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <div className="text-xs font-semibold text-slate-900 dark:text-white">Receipt imported</div>
-              <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                Receive a notification when a receipt forwarded from your verified email(s) is successfully imported.
-              </div>
-            </div>
-            <div className="self-end sm:self-auto">
-              <ChannelToggleButtons
-                emailKey="receiptImportedEmail"
-                pushKey="receiptImportedPush"
-                emailEnabled={prefs.receiptImportedEmail}
-                pushEnabled={prefs.receiptImportedPush}
-                onToggle={updatePreference}
-              />
-            </div>
-          </div>
-
-          <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <div className="text-xs font-semibold text-slate-900 dark:text-white">Receipt matched with transaction</div>
-              <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                Receive a notification when a receipt is successfully matched with a transaction.
-              </div>
-            </div>
-            <div className="self-end sm:self-auto">
-              <ChannelToggleButtons
-                emailKey="receiptMatchedEmail"
-                pushKey="receiptMatchedPush"
-                emailEnabled={prefs.receiptMatchedEmail}
-                pushEnabled={prefs.receiptMatchedPush}
-                onToggle={updatePreference}
-              />
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* 5. Investments & Budget */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-        {/* Investments */}
-        <div className="glass-panel rounded-2xl p-6 space-y-4">
-          <div>
-            <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-              <TrendingUp className="w-4 h-4 text-emerald-500 dark:text-emerald-400" />
-              <span>Investments</span>
-            </h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Market and balance digests</p>
-          </div>
-
-          <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <div className="text-xs font-semibold text-slate-900 dark:text-white">Daily top movers</div>
-              <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                Receive an email with a summary of the account balance changes that happened on the previous day.
-              </div>
-            </div>
-            <div className="self-end sm:self-auto">
-              <ChannelToggleButtons
-                emailKey="dailyTopMoversEmail"
-                pushKey="dailyTopMoversPush"
-                emailEnabled={prefs.dailyTopMoversEmail}
-                pushEnabled={prefs.dailyTopMoversPush}
-                onToggle={updatePreference}
-              />
-            </div>
-          </div>
-        </div>
-
-        {/* Budget */}
-        <div className="glass-panel rounded-2xl p-6 space-y-4">
-          <div>
-            <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-              <DollarSign className="w-4 h-4 text-rose-500 dark:text-rose-400" />
-              <span>Budget</span>
-            </h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Category spending limits with anti-spam protection</p>
-          </div>
-
-          <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 space-y-3">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <div className="text-xs font-semibold text-slate-900 dark:text-white">Budget exceeded</div>
-                <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                  You&apos;ll receive an alert when you exceed your monthly budget in any category.
-                </div>
-              </div>
-              <div className="self-end sm:self-auto">
-                <ChannelToggleButtons
-                  emailKey="budgetExceededEmail"
-                  pushKey="budgetExceededPush"
-                  emailEnabled={prefs.budgetExceededEmail}
-                  pushEnabled={prefs.budgetExceededPush}
-                  onToggle={updatePreference}
-                />
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2 pt-2 border-t border-slate-200 dark:border-slate-800/60 text-[11px] text-slate-500 dark:text-slate-400">
-              <Shield className="w-3.5 h-3.5 text-indigo-500 dark:text-indigo-400 flex-shrink-0" />
-              <span>
-                <strong className="text-slate-700 dark:text-slate-300">Anti-Spam Throttling:</strong> Max 1 alert per category per calendar month. Subsequent daily transactions in an exceeded category will not trigger duplicate notifications.
-              </span>
-            </div>
+          <div className="flex items-center gap-2 pt-2 border-t border-slate-200 dark:border-slate-800/60 text-[11px] text-slate-500 dark:text-slate-400">
+            <Shield className="w-3.5 h-3.5 text-indigo-500 dark:text-indigo-400 flex-shrink-0" />
+            <span>
+              <strong className="text-slate-700 dark:text-slate-300">Anti-Spam Throttling:</strong> Max 1 alert per category per calendar month. Subsequent daily transactions in an exceeded category will not trigger duplicate notifications.
+            </span>
           </div>
         </div>
       </div>

@@ -34,28 +34,6 @@ export const notificationPreferences = pgTable('notification_preferences', {
     .default('500.00')
     .notNull(),
 
-  txNeedReview: boolean('tx_need_review').default(true).notNull(),
-  txNeedReviewEmail: boolean('tx_need_review_email').default(true).notNull(),
-  txNeedReviewPush: boolean('tx_need_review_push').default(true).notNull(),
-
-  // Receipts
-  receiptImportError: boolean('receipt_import_error').default(true).notNull(),
-  receiptImportErrorEmail: boolean('receipt_import_error_email').default(true).notNull(),
-  receiptImportErrorPush: boolean('receipt_import_error_push').default(true).notNull(),
-
-  receiptImported: boolean('receipt_imported').default(true).notNull(),
-  receiptImportedEmail: boolean('receipt_imported_email').default(true).notNull(),
-  receiptImportedPush: boolean('receipt_imported_push').default(true).notNull(),
-
-  receiptMatched: boolean('receipt_matched').default(true).notNull(),
-  receiptMatchedEmail: boolean('receipt_matched_email').default(true).notNull(),
-  receiptMatchedPush: boolean('receipt_matched_push').default(true).notNull(),
-
-  // Investments
-  dailyTopMovers: boolean('daily_top_movers').default(true).notNull(),
-  dailyTopMoversEmail: boolean('daily_top_movers_email').default(true).notNull(),
-  dailyTopMoversPush: boolean('daily_top_movers_push').default(true).notNull(),
-
   // Budget
   budgetExceeded: boolean('budget_exceeded').default(true).notNull(),
   budgetExceededEmail: boolean('budget_exceeded_email').default(true).notNull(),

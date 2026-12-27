@@ -247,12 +247,6 @@ export const SystemPrivacySettings: React.FC = () => {
               <CheckCircle2 className="w-3.5 h-3.5" /> Enforced
             </span>
           </div>
-          <div className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800">
-            <span>Pino Financial Log Scrubbing</span>
-            <span className="text-emerald-600 dark:text-emerald-400 font-semibold flex items-center gap-1">
-              <CheckCircle2 className="w-3.5 h-3.5" /> Redacting
-            </span>
-          </div>
         </div>
       </div>
 

@@ -163,15 +163,6 @@ export class AuthController {
   }
 
   @NoDevBypass()
-  @Get('session')
-  getSession(@CurrentUser() user: AuthenticatedUser) {
-    return {
-      user: this.toPublicProfile(user),
-      authenticated: true,
-    };
-  }
-
-  @NoDevBypass()
   @Get('preferences')
   getPreferences(@CurrentUser() user: AuthenticatedUser) {
     return this.authService.getUserPreferences(user.id);
@@ -200,7 +191,6 @@ export class AuthController {
     );
     return payload;
   }
-
   @Public()
   @Post('demo-login')
   async demoLogin(
@@ -229,17 +219,5 @@ export class AuthController {
   async logout(@Res({ passthrough: true }) res: Response) {
     res.clearCookie('lunaria_token', this.getSessionCookieOptions());
     return { success: true };
-  }
-
-  @NoDevBypass()
-  @Get('user/:id')
-  async getUser(
-    @Param('id') id: string,
-    @CurrentUser() currentUser: AuthenticatedUser,
-  ) {
-    if (currentUser.id !== id) {
-      throw new UnauthorizedException('Forbidden: cannot access other user profiles');
-    }
-    return this.toPublicProfile(currentUser);
   }
 }
