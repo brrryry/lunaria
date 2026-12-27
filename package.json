@@ -10,6 +10,7 @@
     "typecheck": "turbo run typecheck",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:plaid-sandbox": "vitest run tests/plaid-integration.test.ts",
     "clean": "turbo run clean && rm -rf node_modules",
     "infra:up": "docker compose -f docker-compose.dev.yml up -d",
     "infra:down": "docker compose -f docker-compose.dev.yml down",
