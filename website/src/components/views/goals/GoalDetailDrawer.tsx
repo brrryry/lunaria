@@ -428,7 +428,7 @@ export const GoalDetailDrawer: React.FC<GoalDetailDrawerProps> = ({
                   type="text"
                   value={newItemName}
                   onChange={(e) => setNewItemName(e.target.value)}
-                  placeholder="Add category (e.g. JR Pass)"
+                  placeholder="Add category (e.g. Excursions)"
                   className="flex-1 px-3 py-1.5 rounded-lg text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white"
                 />
                 <input

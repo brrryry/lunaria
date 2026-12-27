@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Calendar,
-  Car,
+  ShoppingBag,
   CreditCard,
   Flag,
   Landmark,
@@ -107,7 +107,7 @@ export const GoalsView: React.FC<GoalsViewProps> = ({
 
   const getGoalIcon = (goal: GoalProgress) => {
     if (goal.type === 'trip') return <Plane className="w-4 h-4" />;
-    if (goal.type === 'purchase') return <Car className="w-4 h-4" />;
+    if (goal.type === 'purchase') return <ShoppingBag className="w-4 h-4" />;
     if (goal.type === 'debt_payoff') return <CreditCard className="w-4 h-4" />;
     return <PiggyBank className="w-4 h-4" />;
   };
@@ -122,7 +122,7 @@ export const GoalsView: React.FC<GoalsViewProps> = ({
             <span>Goals &amp; Trip Budgets</span>
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            Track major savings targets (like a car) and synchronous trip sub-budgets without distorting monthly averages.
+            Track long-term savings goals and dedicated trip budgets without distorting your monthly averages.
           </p>
         </div>
 
@@ -224,7 +224,7 @@ export const GoalsView: React.FC<GoalsViewProps> = ({
             No goals or trips yet
           </h3>
           <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
-            Create a savings goal (e.g. a new car linked to your savings account) or plan a trip with its own sub-budget.
+            Create a savings goal linked to an account or plan an upcoming trip with its own sub-budget.
           </p>
         </div>
       ) : (

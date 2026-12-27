@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { Car, Flag, Plane, PiggyBank, CreditCard, X } from 'lucide-react';
+import { ShoppingBag, Flag, Plane, PiggyBank, CreditCard, X } from 'lucide-react';
 import type {
   CreateGoalPayload,
   GoalFundingMode,
@@ -35,7 +35,7 @@ const GOAL_COLORS = [
 
 const TYPE_OPTIONS: Array<{ value: GoalType; label: string; icon: React.ReactNode }> = [
   { value: 'savings', label: 'Savings', icon: <PiggyBank className="w-3.5 h-3.5" /> },
-  { value: 'purchase', label: 'Purchase (e.g. Car)', icon: <Car className="w-3.5 h-3.5" /> },
+  { value: 'purchase', label: 'Major Purchase', icon: <ShoppingBag className="w-3.5 h-3.5" /> },
   { value: 'trip', label: 'Trip / Vacation', icon: <Plane className="w-3.5 h-3.5" /> },
   { value: 'debt_payoff', label: 'Debt Payoff', icon: <CreditCard className="w-3.5 h-3.5" /> },
 ];
@@ -99,7 +99,7 @@ export const GoalFormModal: React.FC<GoalFormModalProps> = ({
       setManualAmount('0');
       setTripStartDate('');
       setTripEndDate('');
-      setTripCurrency(defaultType === 'trip' ? 'JPY' : '');
+      setTripCurrency('');
       setSeedDefaultTripItems(true);
     }
   }, [open, initialGoal, defaultType]);
@@ -126,7 +126,7 @@ export const GoalFormModal: React.FC<GoalFormModalProps> = ({
       const payload: CreateGoalPayload = {
         name: name.trim(),
         type,
-        icon: type === 'trip' ? 'plane' : type === 'purchase' ? 'car' : 'target',
+        icon: type === 'trip' ? 'plane' : type === 'purchase' ? 'shopping-bag' : 'target',
         color,
         targetAmount: parsedTarget,
         targetDate: targetDate || (type === 'trip' && tripStartDate ? tripStartDate : null),
@@ -240,7 +240,7 @@ export const GoalFormModal: React.FC<GoalFormModalProps> = ({
                 type="text"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder={type === 'trip' ? 'e.g. Japan Trip (2 Weeks)' : 'e.g. New Car'}
+                placeholder={type === 'trip' ? 'e.g. Summer Vacation' : 'e.g. Emergency Fund'}
                 className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
               />
             </div>
@@ -359,7 +359,7 @@ export const GoalFormModal: React.FC<GoalFormModalProps> = ({
                     maxLength={6}
                     value={tripCurrency}
                     onChange={(e) => setTripCurrency(e.target.value.toUpperCase())}
-                    placeholder="JPY"
+                    placeholder="e.g. EUR, JPY"
                     className="w-full px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white uppercase"
                   />
                 </div>
