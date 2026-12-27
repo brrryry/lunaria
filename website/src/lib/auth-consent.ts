@@ -9,7 +9,7 @@ export async function syncEmailConsentPreference(
   _apiUrl?: string,
   storage?: ConsentStorage,
   fetchImpl?: typeof fetch,
-): Promise<boolean> {
+): Promise<void> {
   const consent = storage
     ? (() => {
         try {
@@ -21,7 +21,7 @@ export async function syncEmailConsentPreference(
     : readRawStorage(EMAIL_CONSENT_STORAGE_KEY, 'local');
 
   if (consent === null) {
-    return true;
+    return;
   }
 
   const emailEnabled = consent === 'true';
@@ -35,7 +35,7 @@ export async function syncEmailConsentPreference(
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ emailEnabled }),
       });
-      if (!res.ok) return false;
+      if (!res.ok) return;
     } else {
       await apiFetch('/notifications/preferences', {
         method: 'PUT',
@@ -52,8 +52,7 @@ export async function syncEmailConsentPreference(
     } else {
       removeStorage(EMAIL_CONSENT_STORAGE_KEY, 'local');
     }
-    return true;
   } catch {
-    return false;
+    // Keep lunaria_email_consent in storage so consent can be retried later
   }
 }

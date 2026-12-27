@@ -51,7 +51,7 @@ describe('Wave A & B — Tailwind v3 validity, minimalist defaults & preset coun
     expect(idMatches).toEqual(['lunaria', 'aurora', 'sapphire', 'monochrome']);
   });
 
-  it('defaults Dashboard widgets to the minimal 4-card core', () => {
+  it('defaults Dashboard widgets to the minimal 5-card core (including Goals & Trips)', () => {
     const pageSrc = fs.readFileSync(
       path.join(REPO_ROOT, 'website', 'src', 'app', 'page.tsx'),
       'utf8',
@@ -60,7 +60,7 @@ describe('Wave A & B — Tailwind v3 validity, minimalist defaults & preset coun
     expect(blockMatch).not.toBeNull();
     const visibleTrue = [...blockMatch![1].matchAll(/visible:\s*true/g)];
     const visibleFalse = [...blockMatch![1].matchAll(/visible:\s*false/g)];
-    expect(visibleTrue).toHaveLength(4);
+    expect(visibleTrue).toHaveLength(5);
     expect(visibleFalse).toHaveLength(3);
   });
 });

@@ -245,16 +245,23 @@ self.addEventListener('notificationclick', function (event) {
               return c.focused;
             }) || clientList[0];
 
-          const clientUrl = new URL(client.url);
+          let clientUrl = null;
+          try {
+            if (client.url) {
+              clientUrl = new URL(client.url);
+            }
+          } catch (_) {}
+
           // For hash routes on the same page (e.g. /#transactions), message the SPA instead of reloading
           if (
+            clientUrl &&
             clientUrl.origin === parsedTarget.origin &&
             clientUrl.pathname === parsedTarget.pathname &&
             parsedTarget.hash
           ) {
             client.postMessage({ type: 'LUNARIA_NAVIGATE', url: targetUrl, hash: parsedTarget.hash });
           } else if ('navigate' in client) {
-            await client.navigate(targetUrl).catch(function () {});
+            await Promise.resolve(client.navigate(targetUrl)).catch(function () {});
           }
 
           if ('focus' in client) {
