@@ -2,6 +2,7 @@ import {
   Controller,
   Get,
   Inject,
+  Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -9,6 +10,7 @@ import { SkipThrottle } from '@nestjs/throttler';
 import { sql } from 'drizzle-orm';
 import { LunariaDb } from '@lunaria/db';
 import { DATABASE_TOKEN } from '../database/database.module.js';
+import { OpsAlertsService } from '../common/ops-alerts.service.js';
 import { Public } from '../auth/auth.decorators.js';
 import {
   getWhitelistStatus,
@@ -21,6 +23,8 @@ export class HealthController {
     @Inject(DATABASE_TOKEN)
     private readonly db: LunariaDb,
     private readonly configService: ConfigService,
+    @Optional()
+    private readonly opsAlerts?: OpsAlertsService,
   ) {}
 
   @Public()
@@ -60,6 +64,7 @@ export class HealthController {
       checks: {
         database: dbUp ? 'up' : 'down',
         authWhitelist,
+        opsAlertsConfigured: Boolean(this.opsAlerts?.isConfigured()),
       },
     };
 

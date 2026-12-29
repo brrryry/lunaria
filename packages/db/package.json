@@ -9,6 +9,8 @@
     "typecheck": "tsc --noEmit",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
+    "db:migrate:safe": "node ./scripts/migrate.cjs",
+    "db:migrate:baseline": "node ./scripts/migrate.cjs --baseline",
     "db:push": "drizzle-kit push",
     "db:clear": "node ./scripts/clear.cjs",
     "db:seed": "node ./scripts/seed.cjs",

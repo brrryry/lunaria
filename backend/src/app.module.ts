@@ -1,5 +1,5 @@
 import { Module } from '@nestjs/common';
-import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
+import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { ConfigModule } from '@nestjs/config';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { ScheduleModule } from '@nestjs/schedule';
@@ -17,6 +17,8 @@ import { NotificationsModule } from './notifications/notifications.module.js';
 import { AiModule } from './ai/ai.module.js';
 import { WidgetsModule } from './widgets/widgets.module.js';
 import { AuditInterceptor } from './common/audit.interceptor.js';
+import { OpsAlertsModule } from './common/ops-alerts.module.js';
+import { AllExceptionsFilter } from './common/http-exception.filter.js';
 
 @Module({
   imports: [
@@ -32,6 +34,7 @@ import { AuditInterceptor } from './common/audit.interceptor.js';
     ]),
     ScheduleModule.forRoot(),
     DatabaseModule,
+    OpsAlertsModule,
     AuthModule,
     HealthModule,
     PlaidModule,
@@ -56,6 +59,10 @@ import { AuditInterceptor } from './common/audit.interceptor.js';
     {
       provide: APP_INTERCEPTOR,
       useClass: AuditInterceptor,
+    },
+    {
+      provide: APP_FILTER,
+      useClass: AllExceptionsFilter,
     },
   ],
 })
