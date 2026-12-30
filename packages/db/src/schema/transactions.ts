@@ -23,6 +23,7 @@ export const transactions = pgTable(
     parentTransactionId: uuid('parent_transaction_id'),
     isSplitParent: boolean('is_split_parent').default(false).notNull(),
     excludeFromBudget: boolean('exclude_from_budget').default(false).notNull(),
+    budgetMonth: text('budget_month'),
     goalId: uuid('goal_id').references(() => goals.id, { onDelete: 'set null' }),
     goalBudgetItemId: uuid('goal_budget_item_id').references(() => goalBudgetItems.id, {
       onDelete: 'set null',
@@ -39,6 +40,7 @@ export const transactions = pgTable(
     index('idx_transactions_category').on(table.userId, table.category),
     index('idx_transactions_goal').on(table.userId, table.goalId),
     index('idx_transactions_parent').on(table.userId, table.parentTransactionId),
+    index('idx_transactions_budget_month').on(table.userId, table.budgetMonth),
   ]
 );
 

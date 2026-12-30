@@ -82,6 +82,13 @@ export class ToggleTransactionBudgetExclusionDto {
   excludeFromBudget!: boolean;
 }
 
+export class UpdateTransactionBudgetMonthDto {
+  @IsOptional()
+  @IsString()
+  @Matches(/^\d{4}-\d{2}$/)
+  budgetMonth?: string | null;
+}
+
 export class RemoveBudgetCategoryDto {
   @IsString()
   @IsNotEmpty()

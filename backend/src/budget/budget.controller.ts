@@ -16,6 +16,7 @@ import {
   SmartSetupBudgetDto,
   ToggleTransactionBudgetExclusionDto,
   UpdateBudgetClassDto,
+  UpdateTransactionBudgetMonthDto,
 } from './budget.dto.js';
 import { CurrentUserId } from '../auth/auth.decorators.js';
 
@@ -78,6 +79,19 @@ export class BudgetController {
       userId,
       id,
       body.excludeFromBudget,
+    );
+  }
+
+  @Patch('transactions/:id/budget-month')
+  async updateTransactionBudgetMonth(
+    @CurrentUserId() userId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: UpdateTransactionBudgetMonthDto,
+  ) {
+    return this.budgetService.updateTransactionBudgetMonth(
+      userId,
+      id,
+      body.budgetMonth ?? null,
     );
   }
 

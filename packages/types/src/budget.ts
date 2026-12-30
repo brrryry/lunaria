@@ -44,6 +44,7 @@ export interface BudgetEnvelopeTransaction {
   subCategory: string | null;
   pending: boolean;
   excludeFromBudget: boolean;
+  budgetMonth?: string | null;
   accountName?: string;
 }
 

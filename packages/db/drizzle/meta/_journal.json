@@ -15,6 +15,13 @@
       "when": 1798589679771,
       "tag": "0001_sour_captain_flint",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798595695729,
+      "tag": "0002_legal_edwin_jarvis",
+      "breakpoints": true
     }
   ]
 }

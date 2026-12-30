@@ -9,7 +9,7 @@ import {
   userCategoryExclusions,
   accounts,
 } from '@lunaria/db';
-import { and, eq, gte, lte, lt, gt, desc, sql, or, isNull } from 'drizzle-orm';
+import { and, eq, gte, lte, lt, gt, desc, sql, or, isNull, inArray } from 'drizzle-orm';
 
 import {
   MonthlyBudgetSummary,
@@ -232,6 +232,7 @@ export class BudgetService {
     const [activeYearNum, activeMonthNum] = activeMonth.split('-').map(Number);
     const prior3StartObj = new Date(activeYearNum, activeMonthNum - 4, 1);
     const prior3StartDate = `${prior3StartObj.getFullYear()}-${String(prior3StartObj.getMonth() + 1).padStart(2, '0')}-01`;
+    const prior3Months = this.getPriorMonths(activeMonth, 3);
 
     // 1. Fetch saved budgets for this user & month
     const savedBudgets = await this.db
@@ -317,8 +318,15 @@ export class BudgetService {
           and(
             eq(transactions.userId, userId),
             eq(accounts.isHidden, false),
-            gte(transactions.date, startDate),
-            lte(transactions.date, endDate),
+            eq(transactions.isSplitParent, false),
+            or(
+              eq(transactions.budgetMonth, activeMonth),
+              and(
+                isNull(transactions.budgetMonth),
+                gte(transactions.date, startDate),
+                lte(transactions.date, endDate),
+              ),
+            ),
           ),
         ),
       this.db
@@ -338,8 +346,15 @@ export class BudgetService {
           and(
             eq(transactions.userId, userId),
             eq(accounts.isHidden, false),
-            gte(transactions.date, prior3StartDate),
-            lt(transactions.date, startDate),
+            eq(transactions.isSplitParent, false),
+            or(
+              inArray(transactions.budgetMonth, prior3Months),
+              and(
+                isNull(transactions.budgetMonth),
+                gte(transactions.date, prior3StartDate),
+                lt(transactions.date, startDate),
+              ),
+            ),
           ),
         ),
     ]);
@@ -968,6 +983,7 @@ export class BudgetService {
           subCategory: transactions.subCategory,
           pending: transactions.pending,
           excludeFromBudget: transactions.excludeFromBudget,
+          budgetMonth: transactions.budgetMonth,
           accountName: accounts.name,
         })
         .from(transactions)
@@ -976,8 +992,15 @@ export class BudgetService {
           and(
             eq(transactions.userId, userId),
             eq(accounts.isHidden, false),
-            gte(transactions.date, startDate),
-            lte(transactions.date, endDate),
+            eq(transactions.isSplitParent, false),
+            or(
+              eq(transactions.budgetMonth, activeMonth),
+              and(
+                isNull(transactions.budgetMonth),
+                gte(transactions.date, startDate),
+                lte(transactions.date, endDate),
+              ),
+            ),
           ),
         )
         .orderBy(desc(transactions.date)),
@@ -1034,11 +1057,22 @@ export class BudgetService {
         subCategory: tx.subCategory,
         pending: Boolean(tx.pending),
         excludeFromBudget: Boolean((tx as any).excludeFromBudget),
+        budgetMonth: (tx as any).budgetMonth ?? null,
         accountName: tx.accountName || undefined,
       });
     }
 
     return matched;
+  }
+
+  private getPriorMonths(activeMonth: string, count: number): string[] {
+    const [year, month] = activeMonth.split('-').map(Number);
+    const months: string[] = [];
+    for (let i = 1; i <= count; i++) {
+      const d = new Date(year, month - 1 - i, 1);
+      months.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
+    }
+    return months;
   }
 
   async toggleTransactionBudgetExclusion(
@@ -1060,6 +1094,28 @@ export class BudgetService {
         ),
       );
     return { success: true, id: transactionId, excludeFromBudget: Boolean(excludeFromBudget) };
+  }
+
+  async updateTransactionBudgetMonth(
+    userId: string,
+    transactionId: string,
+    budgetMonth: string | null,
+  ) {
+    await this.ensureBudgetColumns();
+    const nextMonth = budgetMonth?.trim() || null;
+    await this.db
+      .update(transactions)
+      .set({
+        budgetMonth: nextMonth,
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(transactions.id, transactionId),
+          eq(transactions.userId, userId),
+        ),
+      );
+    return { success: true, id: transactionId, budgetMonth: nextMonth };
   }
 
   async removeBudgetCategory(

@@ -9,12 +9,15 @@ import {
   Clock,
   Receipt,
   ExternalLink,
+  ArrowRight,
+  RotateCcw,
 } from 'lucide-react';
 import type { BudgetEnvelopeTransaction, Category } from '@lunaria/types';
 import { ApiError, apiFetch } from '@/lib/apiClient';
 import { Overlay } from '@/components/ui/Overlay';
 import { Money } from '@/components/ui/Money';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
+import { stepMonth } from './utils';
 
 export interface EnvelopeTransactionsDrawerProps {
   category: string;
@@ -108,6 +111,40 @@ export const EnvelopeTransactionsDrawer: React.FC<EnvelopeTransactionsDrawerProp
         err instanceof ApiError || err instanceof Error
           ? err.message
           : 'Failed to recategorize transaction.',
+      );
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleUpdateBudgetMonth = async (
+    tx: BudgetEnvelopeTransaction,
+    nextMonth: string | null,
+  ) => {
+    try {
+      setBusyId(tx.id);
+      setError(null);
+      await apiFetch(`/budget/transactions/${tx.id}/budget-month`, {
+        method: 'PATCH',
+        body: { budgetMonth: nextMonth },
+      });
+      const effectiveMonth = nextMonth || tx.date.slice(0, 7);
+      if (effectiveMonth !== month) {
+        setItems((prev) => prev.filter((item) => item.id !== tx.id));
+      } else {
+        setItems((prev) =>
+          prev.map((item) =>
+            item.id === tx.id ? { ...item, budgetMonth: nextMonth } : item,
+          ),
+        );
+      }
+      onChanged();
+    } catch (err) {
+      console.error('Failed to update budget month:', err);
+      setError(
+        err instanceof ApiError || err instanceof Error
+          ? err.message
+          : 'Failed to update transaction budget month.',
       );
     } finally {
       setBusyId(null);
@@ -225,6 +262,11 @@ export const EnvelopeTransactionsDrawer: React.FC<EnvelopeTransactionsDrawerProp
                             Excluded
                           </span>
                         )}
+                        {tx.budgetMonth && tx.budgetMonth !== tx.date.slice(0, 7) && (
+                          <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-indigo-500/10 text-indigo-600 dark:text-indigo-300">
+                            Moved from {tx.date.slice(0, 7)}
+                          </span>
+                        )}
                       </div>
                       <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                         {tx.date}
@@ -260,33 +302,59 @@ export const EnvelopeTransactionsDrawer: React.FC<EnvelopeTransactionsDrawerProp
                         ))}
                     </select>
 
-                    <button
-                      type="button"
-                      disabled={isBusy}
-                      onClick={() => handleToggleExclude(tx)}
-                      className={`px-2 py-1 rounded-lg text-[11px] font-semibold border transition-all inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 ${
-                        tx.excludeFromBudget
-                          ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-300 hover:bg-emerald-500/20'
-                          : 'border-slate-200 dark:border-slate-800 text-slate-500 hover:text-rose-600 dark:hover:text-rose-400 hover:border-rose-500/30'
-                      }`}
-                      title={
-                        tx.excludeFromBudget
-                          ? 'Include this transaction back in budget totals'
-                          : 'Exclude one-off/reimbursed transaction from budget totals'
-                      }
-                    >
-                      {tx.excludeFromBudget ? (
-                        <>
-                          <Eye className="w-3 h-3" />
-                          <span>Include</span>
-                        </>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {!tx.budgetMonth ? (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => handleUpdateBudgetMonth(tx, stepMonth(month, 1))}
+                          className="px-2 py-1 rounded-lg text-[11px] font-semibold border border-slate-200 dark:border-slate-800 text-slate-500 hover:text-indigo-600 dark:hover:text-indigo-400 hover:border-indigo-500/30 transition-all inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                          title={`Count this transaction in ${stepMonth(month, 1)} instead of ${month}`}
+                        >
+                          <span>Next month</span>
+                          <ArrowRight className="w-3 h-3" />
+                        </button>
                       ) : (
-                        <>
-                          <EyeOff className="w-3 h-3" />
-                          <span>Exclude</span>
-                        </>
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => handleUpdateBudgetMonth(tx, null)}
+                          className="px-2 py-1 rounded-lg text-[11px] font-semibold border border-indigo-500/30 bg-indigo-500/10 text-indigo-600 dark:text-indigo-300 hover:bg-indigo-500/20 transition-all inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                          title="Reset budget month back to actual transaction date"
+                        >
+                          <RotateCcw className="w-3 h-3" />
+                          <span>Reset month</span>
+                        </button>
                       )}
-                    </button>
+
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => handleToggleExclude(tx)}
+                        className={`px-2 py-1 rounded-lg text-[11px] font-semibold border transition-all inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 ${
+                          tx.excludeFromBudget
+                            ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-300 hover:bg-emerald-500/20'
+                            : 'border-slate-200 dark:border-slate-800 text-slate-500 hover:text-rose-600 dark:hover:text-rose-400 hover:border-rose-500/30'
+                        }`}
+                        title={
+                          tx.excludeFromBudget
+                            ? 'Include this transaction back in budget totals'
+                            : 'Exclude one-off/reimbursed transaction from budget totals'
+                        }
+                      >
+                        {tx.excludeFromBudget ? (
+                          <>
+                            <Eye className="w-3 h-3" />
+                            <span>Include</span>
+                          </>
+                        ) : (
+                          <>
+                            <EyeOff className="w-3 h-3" />
+                            <span>Exclude</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
                   </div>
                 </div>
               );
