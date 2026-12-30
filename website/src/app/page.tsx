@@ -11,6 +11,7 @@ import { SpendingBreakdownWidget } from '@/components/widgets/SpendingBreakdownW
 import { BudgetSnapshotWidget } from '@/components/widgets/BudgetSnapshotWidget';
 import { UpcomingBillsWidget } from '@/components/widgets/UpcomingBillsWidget';
 import { GoalsSnapshotWidget } from '@/components/widgets/GoalsSnapshotWidget';
+import { OnboardingChecklistWidget } from '@/components/widgets/OnboardingChecklistWidget';
 import { TransactionsView, TransactionsFilterPreset } from '@/components/views/TransactionsView';
 import { InvestmentsView } from '@/components/views/InvestmentsView';
 import { BudgetView } from '@/components/views/BudgetView';
@@ -598,6 +599,13 @@ export default function DashboardPage() {
                 </span>
               </div>
             )}
+
+            <OnboardingChecklistWidget
+              accountsCount={accounts.length}
+              transactionsCount={transactions.length}
+              onOpenPlaid={handleOpenNewPlaid}
+              onNavigate={handleSelectTab}
+            />
 
             {/* Modular Clickable & Movable Widget Grid */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-stretch">

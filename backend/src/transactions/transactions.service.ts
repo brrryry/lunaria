@@ -1,4 +1,10 @@
-import { Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import {
+  BadRequestException,
+  Inject,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import {
   LunariaDb,
   transactions,
@@ -252,6 +258,7 @@ export class TransactionsService {
     const conditions = [
       eq(transactions.userId, userId),
       eq(accounts.isHidden, false),
+      eq(transactions.isSplitParent, false),
     ];
 
     if (filter.accountId) {
@@ -270,6 +277,7 @@ export class TransactionsService {
       const searchCond = or(
         ilike(transactions.name, `%${filter.search}%`),
         ilike(transactions.merchantName, `%${filter.search}%`),
+        ilike(transactions.notes, `%${filter.search}%`),
       );
       if (searchCond) {
         conditions.push(searchCond);
@@ -294,6 +302,12 @@ export class TransactionsService {
         category: transactions.category,
         subCategory: transactions.subCategory,
         pending: transactions.pending,
+        isManual: transactions.isManual,
+        parentTransactionId: transactions.parentTransactionId,
+        isSplitParent: transactions.isSplitParent,
+        excludeFromBudget: transactions.excludeFromBudget,
+        goalId: transactions.goalId,
+        goalBudgetItemId: transactions.goalBudgetItemId,
         notes: transactions.notes,
         tags: transactions.tags,
         logoUrl: transactions.logoUrl,
@@ -345,18 +359,85 @@ export class TransactionsService {
       .orderBy(accounts.institutionName, accounts.name);
   }
 
+  async createManualAccount(
+    userId: string,
+    dto: {
+      name: string;
+      institutionName: string;
+      type: 'depository' | 'credit' | 'loan' | 'investment' | 'other';
+      subtype?: string;
+      currentBalance: number;
+      creditLimit?: number | null;
+      isoCurrencyCode?: string;
+    },
+  ) {
+    const balance = Number(dto.currentBalance) || 0;
+    const [created] = await this.db
+      .insert(accounts)
+      .values({
+        userId,
+        plaidItemId: null,
+        plaidAccountId: `manual-${randomUUID()}`,
+        isManual: true,
+        name: dto.name.trim(),
+        officialName: dto.name.trim(),
+        institutionName: dto.institutionName.trim(),
+        type: dto.type,
+        subtype: dto.subtype?.trim() || null,
+        currentBalance: balance,
+        availableBalance: balance,
+        creditLimit: dto.creditLimit ?? null,
+        isoCurrencyCode: (dto.isoCurrencyCode || 'USD').trim().toUpperCase(),
+        isHidden: false,
+        lastSyncedAt: new Date(),
+      })
+      .returning();
+
+    return created;
+  }
+
   async updateAccount(
     id: string,
     userId: string,
-    dto: { isHidden?: boolean; creditLimit?: number | null },
+    dto: {
+      isHidden?: boolean;
+      creditLimit?: number | null;
+      name?: string;
+      institutionName?: string;
+      subtype?: string | null;
+      currentBalance?: number;
+    },
   ) {
+    const [existing] = await this.db
+      .select()
+      .from(accounts)
+      .where(and(eq(accounts.id, id), eq(accounts.userId, userId)))
+      .limit(1);
+
+    if (!existing) {
+      throw new NotFoundException(`Account ${id} not found`);
+    }
+
+    const patch: Record<string, any> = {
+      ...(typeof dto.isHidden === 'boolean' ? { isHidden: dto.isHidden } : {}),
+      ...(dto.creditLimit !== undefined ? { creditLimit: dto.creditLimit } : {}),
+      updatedAt: new Date(),
+    };
+
+    if (existing.isManual) {
+      if (dto.name !== undefined) patch.name = dto.name.trim();
+      if (dto.institutionName !== undefined) patch.institutionName = dto.institutionName.trim();
+      if (dto.subtype !== undefined) patch.subtype = dto.subtype?.trim() || null;
+      if (dto.currentBalance !== undefined) {
+        patch.currentBalance = dto.currentBalance;
+        patch.availableBalance = dto.currentBalance;
+        patch.lastSyncedAt = new Date();
+      }
+    }
+
     const [updated] = await this.db
       .update(accounts)
-      .set({
-        ...(typeof dto.isHidden === 'boolean' ? { isHidden: dto.isHidden } : {}),
-        ...(dto.creditLimit !== undefined ? { creditLimit: dto.creditLimit } : {}),
-        updatedAt: new Date(),
-      })
+      .set(patch)
       .where(and(eq(accounts.id, id), eq(accounts.userId, userId)))
       .returning();
 
@@ -376,6 +457,7 @@ export class TransactionsService {
     const conditions = [
       eq(transactions.userId, userId),
       eq(accounts.isHidden, false),
+      eq(transactions.isSplitParent, false),
       gte(transactions.amount, 0),
     ];
 
@@ -588,5 +670,228 @@ export class TransactionsService {
       .returning();
 
     return updated;
+  }
+
+  async createManualTransaction(
+    userId: string,
+    dto: {
+      accountId: string;
+      name: string;
+      merchantName?: string;
+      amount: number;
+      date: string;
+      category?: string;
+      notes?: string;
+      adjustAccountBalance?: boolean;
+    },
+  ) {
+    const amount = Number(dto.amount);
+    if (!Number.isFinite(amount) || amount === 0) {
+      throw new BadRequestException('Transaction amount must be non-zero');
+    }
+
+    const [account] = await this.db
+      .select()
+      .from(accounts)
+      .where(and(eq(accounts.id, dto.accountId), eq(accounts.userId, userId)))
+      .limit(1);
+
+    if (!account) {
+      throw new NotFoundException(`Account ${dto.accountId} not found`);
+    }
+
+    const [created] = await this.db
+      .insert(transactions)
+      .values({
+        userId,
+        accountId: account.id,
+        plaidTransactionId: null,
+        isManual: true,
+        amount,
+        isoCurrencyCode: account.isoCurrencyCode || 'USD',
+        date: dto.date,
+        name: dto.name.trim(),
+        merchantName: dto.merchantName?.trim() || dto.name.trim(),
+        category: dto.category?.trim() || 'Uncategorized',
+        pending: false,
+        notes: dto.notes?.trim() || null,
+      })
+      .returning();
+
+    if (dto.adjustAccountBalance && account.isManual) {
+      const isLiability = account.type === 'credit' || account.type === 'loan';
+      const delta = isLiability ? amount : -amount;
+      const nextBalance = Math.round(((Number(account.currentBalance) || 0) + delta) * 100) / 100;
+      await this.db
+        .update(accounts)
+        .set({
+          currentBalance: nextBalance,
+          availableBalance: nextBalance,
+          lastSyncedAt: new Date(),
+          updatedAt: new Date(),
+        })
+        .where(and(eq(accounts.id, account.id), eq(accounts.userId, userId)));
+    }
+
+    return created;
+  }
+
+  async deleteManualTransaction(userId: string, id: string) {
+    const [existing] = await this.db
+      .select()
+      .from(transactions)
+      .where(and(eq(transactions.id, id), eq(transactions.userId, userId)))
+      .limit(1);
+
+    if (!existing) {
+      throw new NotFoundException(`Transaction ${id} not found`);
+    }
+    if (!existing.isManual || existing.isSplitParent || existing.parentTransactionId) {
+      throw new BadRequestException('Only standalone manual transactions can be deleted');
+    }
+
+    await this.db
+      .delete(transactions)
+      .where(and(eq(transactions.id, id), eq(transactions.userId, userId)));
+
+    return { success: true, id };
+  }
+
+  async updateNotes(userId: string, id: string, notes: string | null) {
+    const [updated] = await this.db
+      .update(transactions)
+      .set({
+        notes: notes?.trim() || null,
+        updatedAt: new Date(),
+      })
+      .where(and(eq(transactions.id, id), eq(transactions.userId, userId)))
+      .returning();
+
+    if (!updated) {
+      throw new NotFoundException(`Transaction ${id} not found`);
+    }
+
+    return updated;
+  }
+
+  async splitTransaction(
+    userId: string,
+    id: string,
+    splits: Array<{ amount: number; category: string; notes?: string | null }>,
+  ) {
+    if (!Array.isArray(splits) || splits.length < 2) {
+      throw new BadRequestException('At least 2 split items are required');
+    }
+
+    const [tx] = await this.db
+      .select()
+      .from(transactions)
+      .where(and(eq(transactions.id, id), eq(transactions.userId, userId)))
+      .limit(1);
+
+    if (!tx) {
+      throw new NotFoundException(`Transaction ${id} not found`);
+    }
+    if (tx.isSplitParent || tx.parentTransactionId) {
+      throw new BadRequestException('Transaction is already split');
+    }
+
+    const parentAmount = Number(tx.amount);
+    const parentSign = Math.sign(parentAmount);
+    let splitSum = 0;
+
+    for (const item of splits) {
+      const amt = Number(item.amount);
+      if (!Number.isFinite(amt) || amt === 0) {
+        throw new BadRequestException('Each split item must have a non-zero amount');
+      }
+      if (parentSign !== 0 && Math.sign(amt) !== parentSign) {
+        throw new BadRequestException('Each split amount must have the same sign as the original transaction');
+      }
+      splitSum += amt;
+    }
+
+    if (Math.abs(splitSum - parentAmount) > 0.01) {
+      throw new BadRequestException(
+        `Split amounts (${splitSum.toFixed(2)}) must equal original transaction amount (${parentAmount.toFixed(2)})`,
+      );
+    }
+
+    await this.db
+      .update(transactions)
+      .set({
+        isSplitParent: true,
+        excludeFromBudget: true,
+        updatedAt: new Date(),
+      })
+      .where(and(eq(transactions.id, tx.id), eq(transactions.userId, userId)));
+
+    const insertedChildren = await this.db
+      .insert(transactions)
+      .values(
+        splits.map((item) => ({
+          userId,
+          accountId: tx.accountId,
+          plaidTransactionId: null,
+          isManual: tx.isManual,
+          parentTransactionId: tx.id,
+          isSplitParent: false,
+          amount: Number(item.amount),
+          isoCurrencyCode: tx.isoCurrencyCode || 'USD',
+          date: tx.date,
+          datetime: tx.datetime,
+          name: tx.name,
+          merchantName: tx.merchantName,
+          category: item.category.trim() || 'Uncategorized',
+          pending: tx.pending,
+          excludeFromBudget: false,
+          notes: item.notes?.trim() || tx.notes || null,
+          logoUrl: tx.logoUrl,
+        })),
+      )
+      .returning();
+
+    return {
+      success: true,
+      parentId: tx.id,
+      splits: insertedChildren,
+    };
+  }
+
+  async unsplitTransaction(userId: string, id: string) {
+    const [tx] = await this.db
+      .select()
+      .from(transactions)
+      .where(and(eq(transactions.id, id), eq(transactions.userId, userId)))
+      .limit(1);
+
+    if (!tx) {
+      throw new NotFoundException(`Transaction ${id} not found`);
+    }
+
+    const parentId = tx.parentTransactionId || (tx.isSplitParent ? tx.id : null);
+    if (!parentId) {
+      throw new BadRequestException('Transaction is not part of a split');
+    }
+
+    await this.db
+      .delete(transactions)
+      .where(
+        and(
+          eq(transactions.userId, userId),
+          eq(transactions.parentTransactionId, parentId),
+        ),
+      );
+
+    await this.db
+      .update(transactions)
+      .set({
+        isSplitParent: false,
+        excludeFromBudget: false,
+        updatedAt: new Date(),
+      })
+      .where(and(eq(transactions.id, parentId), eq(transactions.userId, userId)));
+
+    return { success: true, parentId };
   }
 }

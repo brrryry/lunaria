@@ -11,9 +11,13 @@ import {
 } from '@nestjs/common';
 import { TransactionsService } from './transactions.service.js';
 import {
+  CreateManualAccountDto,
+  CreateManualTransactionDto,
+  SplitTransactionDto,
   UpdateAccountDto,
   UpdateTransactionCategoryClassDto,
   UpdateTransactionGoalDto,
+  UpdateTransactionNotesDto,
 } from './transactions.dto.js';
 import { CurrentUserId } from '../auth/auth.decorators.js';
 
@@ -56,6 +60,56 @@ export class TransactionsController {
   @Get('accounts')
   async getAccounts(@CurrentUserId() userId: string) {
     return this.transactionsService.getAccounts(userId);
+  }
+
+  @Post('accounts')
+  async createManualAccount(
+    @CurrentUserId() userId: string,
+    @Body() dto: CreateManualAccountDto,
+  ) {
+    return this.transactionsService.createManualAccount(userId, dto);
+  }
+
+  @Post()
+  async createManualTransaction(
+    @CurrentUserId() userId: string,
+    @Body() dto: CreateManualTransactionDto,
+  ) {
+    return this.transactionsService.createManualTransaction(userId, dto);
+  }
+
+  @Delete(':id')
+  async deleteManualTransaction(
+    @CurrentUserId() userId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.transactionsService.deleteManualTransaction(userId, id);
+  }
+
+  @Patch(':id/notes')
+  async updateNotes(
+    @CurrentUserId() userId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateTransactionNotesDto,
+  ) {
+    return this.transactionsService.updateNotes(userId, id, dto.notes ?? null);
+  }
+
+  @Post(':id/split')
+  async splitTransaction(
+    @CurrentUserId() userId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: SplitTransactionDto,
+  ) {
+    return this.transactionsService.splitTransaction(userId, id, dto.splits);
+  }
+
+  @Delete(':id/split')
+  async unsplitTransaction(
+    @CurrentUserId() userId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.transactionsService.unsplitTransaction(userId, id);
   }
 
   @Patch('accounts/:id')

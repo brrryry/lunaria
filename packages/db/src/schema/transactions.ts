@@ -19,6 +19,9 @@ export const transactions = pgTable(
     category: text('category').default('Uncategorized').notNull(),
     subCategory: text('sub_category'),
     pending: boolean('pending').default(false).notNull(),
+    isManual: boolean('is_manual').default(false).notNull(),
+    parentTransactionId: uuid('parent_transaction_id'),
+    isSplitParent: boolean('is_split_parent').default(false).notNull(),
     excludeFromBudget: boolean('exclude_from_budget').default(false).notNull(),
     goalId: uuid('goal_id').references(() => goals.id, { onDelete: 'set null' }),
     goalBudgetItemId: uuid('goal_budget_item_id').references(() => goalBudgetItems.id, {
@@ -35,6 +38,7 @@ export const transactions = pgTable(
     index('idx_transactions_account_date').on(table.accountId, table.date),
     index('idx_transactions_category').on(table.userId, table.category),
     index('idx_transactions_goal').on(table.userId, table.goalId),
+    index('idx_transactions_parent').on(table.userId, table.parentTransactionId),
   ]
 );
 

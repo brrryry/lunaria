@@ -7,8 +7,9 @@ export const accounts = pgTable(
   {
     id: uuid('id').defaultRandom().primaryKey(),
     userId: uuid('user_id').references(() => users.id, { onDelete: 'cascade' }).notNull(),
-    plaidItemId: uuid('plaid_item_id').references(() => plaidItems.id, { onDelete: 'cascade' }).notNull(),
+    plaidItemId: uuid('plaid_item_id').references(() => plaidItems.id, { onDelete: 'cascade' }),
     plaidAccountId: text('plaid_account_id').notNull().unique(),
+    isManual: boolean('is_manual').default(false).notNull(),
     name: text('name').notNull(),
     officialName: text('official_name'),
     mask: text('mask'),

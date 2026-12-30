@@ -387,6 +387,7 @@ export class PlaidLinkService {
       const inMask = (inAcc.mask || '').trim();
 
       for (const exAcc of userAccounts) {
+        if (!exAcc.plaidItemId) continue;
         const item = itemMap.get(exAcc.plaidItemId);
         if (!item) continue;
 

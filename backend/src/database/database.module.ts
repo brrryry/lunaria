@@ -87,8 +87,15 @@ export class DatabaseModule implements OnModuleInit {
         CREATE INDEX IF NOT EXISTS idx_goal_budget_items_goal ON goal_budget_items(goal_id);
         ALTER TABLE transactions
           ADD COLUMN IF NOT EXISTS goal_id UUID REFERENCES goals(id) ON DELETE SET NULL,
-          ADD COLUMN IF NOT EXISTS goal_budget_item_id UUID REFERENCES goal_budget_items(id) ON DELETE SET NULL;
+          ADD COLUMN IF NOT EXISTS goal_budget_item_id UUID REFERENCES goal_budget_items(id) ON DELETE SET NULL,
+          ADD COLUMN IF NOT EXISTS is_manual BOOLEAN NOT NULL DEFAULT FALSE,
+          ADD COLUMN IF NOT EXISTS parent_transaction_id UUID REFERENCES transactions(id) ON DELETE CASCADE,
+          ADD COLUMN IF NOT EXISTS is_split_parent BOOLEAN NOT NULL DEFAULT FALSE;
         CREATE INDEX IF NOT EXISTS idx_transactions_goal ON transactions(user_id, goal_id);
+        CREATE INDEX IF NOT EXISTS idx_transactions_parent ON transactions(user_id, parent_transaction_id);
+        ALTER TABLE accounts
+          ALTER COLUMN plaid_item_id DROP NOT NULL,
+          ADD COLUMN IF NOT EXISTS is_manual BOOLEAN NOT NULL DEFAULT FALSE;
       `);
       this.logger.log('Verified additive database columns and tables on startup.');
     } catch (err) {
