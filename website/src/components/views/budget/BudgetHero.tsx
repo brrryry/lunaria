@@ -114,7 +114,11 @@ export const BudgetHero: React.FC<BudgetHeroProps> = ({
           <div
             role="group"
             aria-label="Edit scope"
-            className="inline-flex items-center bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-1 rounded-xl shadow-sm"
+            className={`inline-flex items-center bg-white dark:bg-slate-900 border p-1 rounded-xl shadow-sm transition-colors ${
+              adjustFutureMonths
+                ? 'border-amber-500/50 dark:border-amber-500/40'
+                : 'border-slate-200 dark:border-slate-800'
+            }`}
           >
             <button
               type="button"
@@ -134,7 +138,7 @@ export const BudgetHero: React.FC<BudgetHeroProps> = ({
               title={`Edits apply to ${formattedMonth} and all future months`}
               className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all cursor-pointer ${
                 adjustFutureMonths
-                  ? 'bg-indigo-600 text-white shadow-sm'
+                  ? 'bg-amber-500 text-white shadow-sm'
                   : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-white'
               }`}
             >
@@ -180,6 +184,27 @@ export const BudgetHero: React.FC<BudgetHeroProps> = ({
           </div>
         </div>
       </div>
+
+      {adjustFutureMonths && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-800 dark:text-amber-200"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <AlertCircle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+            <span>
+              Editing <strong>{formattedMonth} &amp; future months</strong> — changes to envelope targets will overwrite future budget sheets.
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => onAdjustFutureChange(false)}
+            className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-amber-500/20 hover:bg-amber-500/30 text-amber-900 dark:text-amber-100 transition-colors cursor-pointer shrink-0"
+          >
+            Switch to this month only
+          </button>
+        </div>
+      )}
 
       {/* Hero: Zero-Based Allocation Overview */}
       <div
