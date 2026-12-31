@@ -97,6 +97,7 @@ export const InvestmentGraphWidget: React.FC<InvestmentGraphWidgetProps> = ({
   const changeAmount = portfolioData?.changeAmount || 0;
   const changePercent = portfolioData?.changePercent || 0;
   const isPositive = changePercent >= 0;
+  const activeTimeframe = (portfolioData?.timeframe as Timeframe) || selectedTimeframe;
   const hasInvestments =
     (investAccounts !== null ? investAccounts.length > 0 : portfolioData?.hasInvestments) &&
     currentValue > 0;
@@ -280,7 +281,7 @@ export const InvestmentGraphWidget: React.FC<InvestmentGraphWidgetProps> = ({
               <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                 <div className="flex items-center gap-1.5 text-[11px] sm:text-xs text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 px-2.5 sm:px-3 py-0.5 sm:py-1 rounded-full font-medium">
                   <span className="text-slate-500">Period:</span>
-                  <span>{selectedTimeframe}</span>
+                  <span>{activeTimeframe}</span>
                 </div>
 
                 {portfolioData?.totalUnrealizedGainPercent != null && (
@@ -304,7 +305,7 @@ export const InvestmentGraphWidget: React.FC<InvestmentGraphWidgetProps> = ({
 
           <div className="text-xs text-slate-500 font-medium mt-1">
             {hasInvestments
-              ? selectedTimeframe === 'ALL' && portfolioData?.earliestHistoryDate
+              ? activeTimeframe === 'ALL' && portfolioData?.earliestHistoryDate
                 ? `Cumulative growth since ${new Date(
                     portfolioData.earliestHistoryDate + 'T12:00:00',
                   ).toLocaleDateString('en-US', {
@@ -312,7 +313,7 @@ export const InvestmentGraphWidget: React.FC<InvestmentGraphWidgetProps> = ({
                     day: 'numeric',
                     year: 'numeric',
                   })}`
-                : `Normalized cumulative growth from 0.0% (${selectedTimeframe})`
+                : `Normalized cumulative growth from 0.0% (${activeTimeframe})`
               : 'No investment accounts currently connected'}
           </div>
         </div>
@@ -326,7 +327,7 @@ export const InvestmentGraphWidget: React.FC<InvestmentGraphWidgetProps> = ({
                 type="button"
                 onClick={() => setSelectedTimeframe(tf as Timeframe)}
                 className={`px-2 sm:px-3 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                  selectedTimeframe === tf
+                  activeTimeframe === tf
                     ? 'bg-indigo-600 text-white shadow-sm'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                 }`}

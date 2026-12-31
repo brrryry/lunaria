@@ -71,8 +71,11 @@ export const GoalDetailDrawer: React.FC<GoalDetailDrawerProps> = ({
   }, []);
 
   useEffect(() => {
-    if (!open || !goal) return;
     setSyncNotice(null);
+  }, [open, goal?.id]);
+
+  useEffect(() => {
+    if (!open || !goal) return;
     setSliderMonthly(
       Math.max(
         25,

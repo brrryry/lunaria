@@ -70,6 +70,9 @@ describe('Plaid-Free Seed Dataset & Seed Safety Hygiene', () => {
     expect(data.budgets.some((b) => b.month === '2026-10')).toBe(true);
     expect(data.budgets.some((b) => b.month === '2026-09')).toBe(true);
     expect(data.holdings.length).toBeGreaterThanOrEqual(5);
+    for (const h of data.holdings) {
+      expect(h.costBasis).toBeGreaterThan(h.quantity * 10);
+    }
     expect(data.portfolioSnapshots.length).toBe(90);
     expect(data.investmentTransactions.length).toBeGreaterThanOrEqual(8);
     expect(data.manualRecurring.length).toBeGreaterThanOrEqual(2);

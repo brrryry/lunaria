@@ -485,6 +485,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                 <select
                   value={dateFilter}
                   onChange={(e) => setDateFilter(e.target.value as DateFilterOption)}
+                  aria-label="Filter by date range"
                   className="appearance-none bg-transparent focus:outline-none text-slate-800 dark:text-slate-100 font-medium cursor-pointer text-xs w-full min-w-0 truncate pr-1"
                 >
                   <option value="all" className="bg-white dark:bg-[#0f1422] text-slate-900 dark:text-slate-100 py-1.5">All Time</option>
@@ -505,6 +506,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                 <select
                   value={selectedCategory}
                   onChange={(e) => setSelectedCategory(e.target.value)}
+                  aria-label="Filter by category"
                   className="appearance-none bg-transparent focus:outline-none text-slate-800 dark:text-slate-100 font-medium cursor-pointer text-xs w-full min-w-0 truncate pr-1"
                 >
                   <option value="all" className="bg-white dark:bg-[#0f1422] text-slate-900 dark:text-slate-100 py-1.5">All Categories ({categories.length})</option>
@@ -526,6 +528,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                   <select
                     value={selectedAccount}
                     onChange={(e) => setSelectedAccount(e.target.value)}
+                    aria-label="Filter by account"
                     className="appearance-none bg-transparent focus:outline-none text-slate-900 dark:text-slate-100 font-medium cursor-pointer text-xs w-full min-w-0 truncate pr-1"
                   >
                     <option value="all" className="bg-white dark:bg-[#0f1422] text-slate-900 dark:text-slate-100 py-1.5">All Accounts ({accounts.length})</option>

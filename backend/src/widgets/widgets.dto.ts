@@ -31,6 +31,7 @@ export class WidgetConfigDto {
     'investment_graph',
     'budget_progress',
     'recurring_expenses',
+    'goals_snapshot',
     'account_balances',
   ])
   type!: WidgetType;

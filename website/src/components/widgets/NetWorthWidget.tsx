@@ -299,7 +299,7 @@ const formatAxisMetric = (val: number): string => formatCompactMoney(val);
               {svgGeometry.ticks.map((t, idx) => (
                 <span
                   key={idx}
-                  className="leading-none truncate text-slate-500 dark:text-slate-400"
+                  className="privacy-amount leading-none truncate text-slate-500 dark:text-slate-400"
                   title={formatMoney(Math.round(t.value))}
                 >
                   {formatAxisMetric(t.value)}
