@@ -107,6 +107,22 @@ export class PortfolioSnapshotsService {
       pts.sort((a, b) => a.date.localeCompare(b.date));
     }
 
+    const holdingQtyBySec = new Map<string, number>();
+    let holdingsTodayVal = 0;
+    for (const h of holdings) {
+      const qty = Number(h.quantity) || 0;
+      const price = Number(h.institutionPrice) || 0;
+      holdingQtyBySec.set(h.securityId, (holdingQtyBySec.get(h.securityId) ?? 0) + qty);
+      holdingsTodayVal += qty * price;
+    }
+    for (const tx of txs) {
+      if (tx.securityId && !holdingQtyBySec.has(tx.securityId)) {
+        holdingQtyBySec.set(tx.securityId, 0);
+      }
+    }
+    const cashResidual =
+      holdings.length > 0 ? Math.max(0, currentBalance - holdingsTodayVal) : 0;
+
     const dailyBalances: Array<{ date: string; balance: number }> = [];
     const now = new Date();
     const anchorYear = now.getFullYear();
@@ -125,25 +141,29 @@ export class PortfolioSnapshotsService {
         continue;
       }
 
-      let totalVal = 0;
-      for (const h of holdings) {
-        let sharesOnDate = Number(h.quantity) || 0;
-        // Adjust for any buys or sells that occurred between dateStr and today
+      let totalVal = cashResidual;
+      for (const [securityId, todayQty] of holdingQtyBySec.entries()) {
+        let sharesOnDate = todayQty;
+        // Adjust for any buys, sells, or security transfers that occurred between dateStr and today
         for (const tx of txs) {
-          if (tx.securityId === h.securityId && tx.date > dateStr) {
-            if (tx.type === 'buy') {
-              sharesOnDate -= Number(tx.quantity) || 0;
-            } else if (tx.type === 'sell') {
-              sharesOnDate += Math.abs(Number(tx.quantity) || 0);
+          if (tx.securityId === securityId && tx.date > dateStr) {
+            const txType = (tx.type || '').toLowerCase();
+            const txQty = Number(tx.quantity) || 0;
+            if (txType === 'buy' || (txType === 'transfer' && txQty > 0)) {
+              sharesOnDate -= Math.abs(txQty);
+            } else if (txType === 'sell' || (txType === 'transfer' && txQty < 0)) {
+              sharesOnDate += Math.abs(txQty);
             }
           }
         }
         sharesOnDate = Math.max(0, sharesOnDate);
-        const price = interpolatePriceOnDate(
-          pricePoints.get(h.securityId),
-          dateStr,
-        );
-        totalVal += sharesOnDate * price;
+        if (sharesOnDate > 0) {
+          const price = interpolatePriceOnDate(
+            pricePoints.get(securityId),
+            dateStr,
+          );
+          totalVal += sharesOnDate * price;
+        }
       }
 
       dailyBalances.push({

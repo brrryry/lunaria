@@ -96,7 +96,7 @@ export const InvestmentGraphWidget: React.FC<InvestmentGraphWidgetProps> = ({
       : portfolioData?.currentValue || 0;
   const changeAmount = portfolioData?.changeAmount || 0;
   const changePercent = portfolioData?.changePercent || 0;
-  const isPositive = changeAmount >= 0;
+  const isPositive = changePercent >= 0;
   const hasInvestments =
     (investAccounts !== null ? investAccounts.length > 0 : portfolioData?.hasInvestments) &&
     currentValue > 0;

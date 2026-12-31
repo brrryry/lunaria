@@ -65,6 +65,45 @@ export class PortfolioPerformanceService {
     return Math.round(value * 100) / 100;
   }
 
+  /**
+   * Computes net external cash flow for an investment transaction so TWR
+   * strips user deposits/buys and withdrawals/sells while keeping dividend
+   * reinvestments (DRIP) as investment return.
+   */
+  private computeExternalCashFlow(tx: {
+    type: string;
+    subtype?: string | null;
+    name?: string | null;
+    securityId?: string | null;
+    amount: number;
+    quantity: number;
+    price: number;
+  }): number {
+    const type = (tx.type || '').toLowerCase();
+    const sub = (tx.subtype || '').toLowerCase();
+    const name = (tx.name || '').toLowerCase();
+    const isDrip =
+      sub.includes('dividend') ||
+      sub.includes('reinvest') ||
+      name.includes('reinvest');
+
+    const magnitude =
+      Math.abs(Number(tx.amount) || 0) ||
+      Math.abs((Number(tx.quantity) || 0) * (Number(tx.price) || 0));
+    if (magnitude === 0) return 0;
+
+    if (type === 'buy') {
+      return isDrip ? 0 : magnitude;
+    }
+    if (type === 'sell') {
+      return -magnitude;
+    }
+    if (type === 'transfer' && tx.securityId && (Number(tx.quantity) || 0) !== 0) {
+      return (Number(tx.quantity) || 0) > 0 ? magnitude : -magnitude;
+    }
+    return 0;
+  }
+
   private daysBetween(earlierDateStr: string, laterDateStr: string): number {
     const earlier = new Date(`${earlierDateStr}T00:00:00.000Z`).getTime();
     const later = new Date(`${laterDateStr}T00:00:00.000Z`).getTime();
@@ -357,7 +396,7 @@ export class PortfolioPerformanceService {
       daysInTimeframe,
     );
 
-    const [userHoldings, rawSnapshots] = await Promise.all([
+    const [userHoldings, rawSnapshots, rawInvestTxs] = await Promise.all([
       this.holdingsService.getHoldings(userId),
       this.db
         .select({
@@ -376,6 +415,26 @@ export class PortfolioPerformanceService {
         )
         .groupBy(portfolioSnapshots.date)
         .orderBy(asc(portfolioSnapshots.date)),
+      this.db
+        .select({
+          accountId: investmentTransactions.accountId,
+          securityId: investmentTransactions.securityId,
+          date: investmentTransactions.date,
+          name: investmentTransactions.name,
+          quantity: investmentTransactions.quantity,
+          price: investmentTransactions.price,
+          amount: investmentTransactions.amount,
+          type: investmentTransactions.type,
+          subtype: investmentTransactions.subtype,
+        })
+        .from(investmentTransactions)
+        .where(
+          and(
+            eq(investmentTransactions.userId, userId),
+            gte(investmentTransactions.date, cutoffDateStr),
+          ),
+        )
+        .orderBy(asc(investmentTransactions.date)),
     ]);
 
     let totalCostBasis = 0;
@@ -409,8 +468,47 @@ export class PortfolioPerformanceService {
     const effectiveSeries =
       firstPositiveIdx >= 0 ? dailySeries.slice(firstPositiveIdx) : dailySeries;
 
+    const activeAccountIds = new Set(investAccounts.map((a) => a.id));
+    const flowByDate = new Map<string, number>();
+    for (const tx of rawInvestTxs) {
+      if (!activeAccountIds.has(tx.accountId)) continue;
+      if (tx.date < cutoffDateStr) continue;
+      const flow = this.computeExternalCashFlow(tx);
+      if (flow !== 0) {
+        flowByDate.set(tx.date, (flowByDate.get(tx.date) ?? 0) + flow);
+      }
+    }
+    const sortedFlowDates = [...flowByDate.keys()].sort();
+
+    let twrMultiplier = 1;
+    const effectiveSeriesWithTwr: Array<{
+      date: string;
+      value: number;
+      percent: number;
+    }> = effectiveSeries.map((pt, idx) => {
+      if (idx === 0) {
+        return { date: pt.date, value: pt.value, percent: 0 };
+      }
+      const prevPt = effectiveSeries[idx - 1];
+      let netFlow = 0;
+      for (const fDate of sortedFlowDates) {
+        if (fDate > prevPt.date && fDate <= pt.date) {
+          netFlow += flowByDate.get(fDate) ?? 0;
+        }
+      }
+      if (prevPt.value > 0) {
+        const periodReturn = (pt.value - netFlow - prevPt.value) / prevPt.value;
+        twrMultiplier *= 1 + Math.max(-0.99, periodReturn);
+      }
+      return {
+        date: pt.date,
+        value: pt.value,
+        percent: this.round2((twrMultiplier - 1) * 100),
+      };
+    });
+
     const sampledSeries = this.downsampleSeries(
-      effectiveSeries,
+      effectiveSeriesWithTwr,
       MAX_HISTORY_POINTS,
     );
 
@@ -421,8 +519,8 @@ export class PortfolioPerformanceService {
     const currentValue = actualInvestmentTotal;
     const changeAmount = this.round2(currentValue - startingValue);
     const changePercent =
-      startingValue > 0
-        ? this.round2(((currentValue - startingValue) / startingValue) * 100)
+      effectiveSeriesWithTwr.length > 0
+        ? effectiveSeriesWithTwr[effectiveSeriesWithTwr.length - 1].percent
         : 0;
 
     const historyDates = sampledSeries.map((pt) => pt.date);
@@ -471,10 +569,7 @@ export class PortfolioPerformanceService {
     const history: PortfolioHistoryPoint[] = sampledSeries.map((pt, idx) => ({
       timestamp: pt.date,
       value: pt.value,
-      percent:
-        startingValue > 0
-          ? this.round2(((pt.value - startingValue) / startingValue) * 100)
-          : 0,
+      percent: pt.percent,
       sp500Percent: benchmarkPercentsByKey.sp500?.[idx] ?? null,
       usStocksPercent: benchmarkPercentsByKey.usStocks?.[idx] ?? null,
       usBondsPercent: benchmarkPercentsByKey.usBonds?.[idx] ?? null,

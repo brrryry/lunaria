@@ -708,4 +708,206 @@ describe('StocksService portfolio history and Polygon.io benchmarks', () => {
     expect(result.startingValue).toBe(10000);
     expect(result.currentValue).toBe(lastBalance);
   });
+
+  it('uses Time-Weighted Return so external contributions do not inflate portfolio return', async () => {
+    const userId = 'user-twr-contrib';
+    const contribDate = isoDaysAgo(10);
+    const days = Array.from({ length: 26 }, (_, i) => isoDaysAgo(25 - i));
+
+    // Flat market: $20,000 before contribDate -> buy $10,000 -> $30,000 (0% return, not +50%)
+    const { db: flatDb } = createInMemoryDb({
+      accounts: [
+        {
+          id: 'acc-twr',
+          userId,
+          name: '401k',
+          institutionName: 'Fidelity',
+          type: 'investment',
+          currentBalance: 30000,
+          isHidden: false,
+        },
+      ],
+      portfolioSnapshots: days.map((date) => ({
+        userId,
+        accountId: 'acc-twr',
+        date,
+        balance: date < contribDate ? 20000 : 30000,
+        source: 'plaid',
+      })),
+      investmentTransactions: [
+        {
+          id: 'tx-contrib-1',
+          userId,
+          accountId: 'acc-twr',
+          securityId: 'sec-fxaix',
+          date: contribDate,
+          name: 'Contribution Buy',
+          quantity: 100,
+          price: 100,
+          amount: 10000,
+          fees: 0,
+          type: 'buy',
+          subtype: 'buy',
+          currency: 'USD',
+          createdAt: new Date(),
+        },
+      ],
+    });
+
+    const flatService = createService(createConfig({ POLYGON_API_KEY: undefined }), flatDb);
+    const flatResult = await flatService.getPortfolioHistory(userId, '1M');
+    expect(flatResult.changeAmount).toBe(10000);
+    expect(flatResult.changePercent).toBe(0);
+    expect(flatResult.history.every((p) => p.percent === 0)).toBe(true);
+
+    // +10% market gain after $10,000 contribution: $20k -> $30k -> $33k => +10% TWR
+    const gainDate = isoDaysAgo(2);
+    const { db: gainDb } = createInMemoryDb({
+      accounts: [
+        {
+          id: 'acc-twr-gain',
+          userId,
+          name: '401k',
+          institutionName: 'Fidelity',
+          type: 'investment',
+          currentBalance: 33000,
+          isHidden: false,
+        },
+      ],
+      portfolioSnapshots: days.map((date) => ({
+        userId,
+        accountId: 'acc-twr-gain',
+        date,
+        balance: date < contribDate ? 20000 : date < gainDate ? 30000 : 33000,
+        source: 'plaid',
+      })),
+      investmentTransactions: [
+        {
+          id: 'tx-contrib-2',
+          userId,
+          accountId: 'acc-twr-gain',
+          securityId: 'sec-fxaix',
+          date: contribDate,
+          name: 'Contribution Buy',
+          quantity: 100,
+          price: 100,
+          amount: 10000,
+          fees: 0,
+          type: 'buy',
+          subtype: 'buy',
+          currency: 'USD',
+          createdAt: new Date(),
+        },
+      ],
+    });
+
+    const gainService = createService(createConfig({ POLYGON_API_KEY: undefined }), gainDb);
+    const gainResult = await gainService.getPortfolioHistory(userId, '1M');
+    expect(gainResult.changePercent).toBe(10);
+    expect(gainResult.history[gainResult.history.length - 1].percent).toBe(10);
+  });
+
+  it('treats dividend reinvestments (DRIP) as investment return rather than external cash flow', async () => {
+    const userId = 'user-twr-drip';
+    const dripDate = isoDaysAgo(5);
+    const days = Array.from({ length: 26 }, (_, i) => isoDaysAgo(25 - i));
+
+    const { db } = createInMemoryDb({
+      accounts: [
+        {
+          id: 'acc-drip',
+          userId,
+          name: 'Brokerage',
+          institutionName: 'Vanguard',
+          type: 'investment',
+          currentBalance: 10500,
+          isHidden: false,
+        },
+      ],
+      portfolioSnapshots: days.map((date) => ({
+        userId,
+        accountId: 'acc-drip',
+        date,
+        balance: date < dripDate ? 10000 : 10500,
+        source: 'plaid',
+      })),
+      investmentTransactions: [
+        {
+          id: 'tx-drip-1',
+          userId,
+          accountId: 'acc-drip',
+          securityId: 'sec-vti',
+          date: dripDate,
+          name: 'VTI Dividend Reinvestment',
+          quantity: 2,
+          price: 250,
+          amount: 500,
+          fees: 0,
+          type: 'buy',
+          subtype: 'dividend reinvestment',
+          currency: 'USD',
+          createdAt: new Date(),
+        },
+      ],
+    });
+
+    const service = createService(createConfig({ POLYGON_API_KEY: undefined }), db);
+    const result = await service.getPortfolioHistory(userId, '1M');
+    expect(result.changePercent).toBe(5);
+  });
+
+  it('reconstructHistoricalSnapshots includes fully-sold securities and uninvested cash residual', async () => {
+    const userId = 'user-sold-sec';
+    const sellDate = isoDaysAgo(2);
+    const priorDate = isoDaysAgo(4);
+    const todayDate = isoDaysAgo(0);
+
+    const { db, state } = createInMemoryDb({
+      securityHoldings: [
+        {
+          id: 'hold-1',
+          userId,
+          accountId: 'acc-sold',
+          securityId: 'sec-held',
+          tickerSymbol: 'VTI',
+          name: 'Vanguard Total Stock',
+          quantity: 10,
+          costBasis: 2000,
+          institutionPrice: 250,
+          institutionValue: 2500,
+          currency: 'USD',
+          lastUpdated: new Date(),
+          createdAt: new Date(),
+        },
+      ],
+      investmentTransactions: [
+        {
+          id: 'tx-sell-old',
+          userId,
+          accountId: 'acc-sold',
+          securityId: 'sec-sold',
+          date: sellDate,
+          name: 'Sold AAPL',
+          quantity: 5,
+          price: 200,
+          amount: -1000,
+          fees: 0,
+          type: 'sell',
+          subtype: 'sell',
+          currency: 'USD',
+          createdAt: new Date(),
+        },
+      ],
+    });
+
+    // Account has $2,500 in VTI + $1,500 cash residual = $4,000 total
+    const service = createService(createConfig({ POLYGON_API_KEY: undefined }), db);
+    await service.reconstructHistoricalSnapshots(userId, 'acc-sold', 4000, 5);
+
+    const byDate = new Map(state.portfolioSnapshots.map((s) => [s.date, s.balance]));
+    // Today: full $4,000
+    expect(byDate.get(todayDate)).toBe(4000);
+    // Prior to sale: $2,500 VTI + $1,000 sold AAPL + $1,500 cash residual = $5,000
+    expect(byDate.get(priorDate)).toBe(5000);
+  });
 });
