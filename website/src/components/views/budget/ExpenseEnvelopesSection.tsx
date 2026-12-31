@@ -225,7 +225,7 @@ export const ExpenseEnvelopesSection: React.FC<ExpenseEnvelopesSectionProps> = (
                               </span>
                             </>
                           )}
-                          {cat.rolloverEnabled && (cat.rolloverBalance || 0) > 0 && (
+                          {(cat.rolloverBalance || 0) > 0 && (
                             <>
                               <span>·</span>
                               <span className="text-emerald-600 dark:text-emerald-400 font-semibold">

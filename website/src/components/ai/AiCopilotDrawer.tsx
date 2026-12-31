@@ -321,7 +321,7 @@ export const AiCopilotDrawer: React.FC<AiCopilotDrawerProps> = ({
           if (event.type === 'tool_start') {
             setActiveTool(event.message || `Running ${event.tool || 'tool'}...`);
           } else if (event.type === 'tool_end') {
-            setActiveTool(null);
+            setActiveTool('Analyzing results...');
           } else if (
             event.type === 'proposed_action' &&
             event.actionId &&

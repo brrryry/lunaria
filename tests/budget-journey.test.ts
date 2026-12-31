@@ -363,4 +363,88 @@ describe('Phase 3 — Budget user journey (recurring, rollover, exclusions, paci
       '2026-04',
     ]);
   });
+
+  it('does not fabricate rollover from an unbudgeted prior month', async () => {
+    const db = createMockDb({
+      savedBudgets: [
+        {
+          userId: 'u1',
+          month: '2026-12',
+          category: 'Shopping & Tech',
+          type: 'expense',
+          budgetedAmount: 700,
+          rolloverEnabled: true,
+          sinkingFundTarget: null,
+        },
+      ],
+      priorBudgets: [],
+      prior3Transactions: [
+        {
+          amount: 8.3,
+          category: 'Shopping & Tech',
+          subCategory: null,
+          name: 'Gift',
+          merchantName: 'Gift',
+          date: '2026-11-18',
+          excludeFromBudget: false,
+        },
+      ],
+    });
+
+    const service = new BudgetService({} as any, db);
+    const summary = await service.getMonthlyBudget('u1', '2026-12');
+    const shopping = summary.expenseCategories.find(
+      (c) => c.category === 'Shopping & Tech',
+    );
+    expect(shopping).toBeDefined();
+    expect(shopping!.rolloverBalance).toBe(0);
+    expect(shopping!.effectiveBudget).toBe(700);
+  });
+
+  it('carries unused funds into the next month when the prior month had rolloverEnabled, even if current month has it off', async () => {
+    const db = createMockDb({
+      savedBudgets: [
+        {
+          userId: 'u1',
+          month: '2027-01',
+          category: 'Shopping & Tech',
+          type: 'expense',
+          budgetedAmount: 150,
+          rolloverEnabled: false,
+          sinkingFundTarget: null,
+        },
+      ],
+      priorBudgets: [
+        {
+          userId: 'u1',
+          month: '2026-12',
+          category: 'Shopping & Tech',
+          type: 'expense',
+          budgetedAmount: 700,
+          rolloverEnabled: true,
+          sinkingFundTarget: null,
+        },
+      ],
+      prior3Transactions: [
+        {
+          amount: 671.8,
+          category: 'Shopping & Tech',
+          subCategory: null,
+          name: 'Amazon',
+          merchantName: 'Amazon',
+          date: '2026-12-15',
+          excludeFromBudget: false,
+        },
+      ],
+    });
+
+    const service = new BudgetService({} as any, db);
+    const summary = await service.getMonthlyBudget('u1', '2027-01');
+    const shopping = summary.expenseCategories.find(
+      (c) => c.category === 'Shopping & Tech',
+    );
+    expect(shopping).toBeDefined();
+    expect(shopping!.rolloverBalance).toBe(28.2);
+    expect(shopping!.effectiveBudget).toBe(178.2);
+  });
 });

@@ -426,7 +426,10 @@ export class BudgetService {
         sinkingFundTarget: number | null;
       }
     >();
-    const prevMonthBudgetMap = new Map<string, number>();
+    const prevMonthBudgetMap = new Map<
+      string,
+      { budgetedAmount: number; rolloverEnabled: boolean }
+    >();
 
     const visibleSavedBudgets: typeof savedBudgets = [];
     for (const b of savedBudgets) {
@@ -458,7 +461,10 @@ export class BudgetService {
       const catLower = pb.category.toLowerCase();
       const key = `${pb.type}:${catLower}`;
       if (pb.month === prevMonth && !prevMonthBudgetMap.has(key)) {
-        prevMonthBudgetMap.set(key, Number(pb.budgetedAmount) || 0);
+        prevMonthBudgetMap.set(key, {
+          budgetedAmount: Number(pb.budgetedAmount) || 0,
+          rolloverEnabled: Boolean((pb as any).rolloverEnabled),
+        });
       }
       if (!budgetMap.has(key)) {
         if (pb.type === 'expense') {
@@ -713,12 +719,12 @@ export class BudgetService {
       const rolloverEnabled = meta?.rolloverEnabled || false;
       const sinkingFundTarget = meta?.sinkingFundTarget ?? null;
 
-      // Positive carryover from previous month when rollover is enabled
+      // Positive carryover from previous month when previous month had rollover enabled
       let rolloverBalance = 0;
-      if (rolloverEnabled) {
-        const prevBudget = prevMonthBudgetMap.get(key) ?? budgeted;
+      const prevMeta = prevMonthBudgetMap.get(key);
+      if (prevMeta && prevMeta.rolloverEnabled) {
         const prevActual = prevMonthExpenseMap.get(catLower) || 0;
-        rolloverBalance = Math.max(0, Math.round((prevBudget - prevActual) * 100) / 100);
+        rolloverBalance = Math.max(0, Math.round((prevMeta.budgetedAmount - prevActual) * 100) / 100);
       }
 
       const effectiveBudget = Math.round((budgeted + rolloverBalance) * 100) / 100;
