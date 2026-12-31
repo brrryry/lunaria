@@ -13,7 +13,7 @@ import {
   goals,
   transactions,
 } from '@lunaria/db';
-import { and, asc, desc, eq, gte, inArray, isNull, lte, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, gte, inArray, isNull, lte, sql } from 'drizzle-orm';
 import type {
   GoalBudgetItemProgress,
   GoalFundingMode,
@@ -76,6 +76,56 @@ export class GoalsService {
       throw new NotFoundException(`Goal ${goalId} not found`);
     }
     return goal;
+  }
+
+  private async cleanupFutureGoalBudgets(
+    userId: string,
+    categoryName: string,
+    afterMonth: string,
+    excludeGoalId?: string,
+  ) {
+    const otherGoals = await this.db
+      .select({
+        id: goals.id,
+        targetDate: goals.targetDate,
+        tripStartDate: goals.tripStartDate,
+        isArchived: goals.isArchived,
+      })
+      .from(goals)
+      .where(
+        and(
+          eq(goals.userId, userId),
+          eq(goals.isArchived, false),
+          sql`lower(${goals.linkedBudgetCategory}) = lower(${categoryName})`,
+        ),
+      );
+
+    let effectiveAfterMonth: string | null = afterMonth;
+    for (const og of otherGoals) {
+      if (excludeGoalId && og.id === excludeGoalId) continue;
+      const rawDate = og.targetDate || og.tripStartDate;
+      if (!rawDate) {
+        effectiveAfterMonth = null;
+        break;
+      }
+      const ogMonth = String(rawDate).slice(0, 7);
+      if (ogMonth > effectiveAfterMonth) {
+        effectiveAfterMonth = ogMonth;
+      }
+    }
+
+    if (!effectiveAfterMonth) return;
+
+    await this.db
+      .delete(categoryBudgets)
+      .where(
+        and(
+          eq(categoryBudgets.userId, userId),
+          sql`lower(${categoryBudgets.category}) = lower(${categoryName})`,
+          eq(categoryBudgets.type, 'expense'),
+          gt(categoryBudgets.month, effectiveAfterMonth),
+        ),
+      );
   }
 
   async listGoals(userId: string): Promise<GoalProgress[]> {
@@ -291,7 +341,7 @@ export class GoalsService {
   }
 
   async updateGoal(userId: string, goalId: string, dto: UpdateGoalDto): Promise<GoalProgress> {
-    await this.ensureOwnedGoal(userId, goalId);
+    const existing = await this.ensureOwnedGoal(userId, goalId);
 
     if (dto.linkedAccountId) {
       const [acc] = await this.db
@@ -335,17 +385,93 @@ export class GoalsService {
       })
       .where(and(eq(goals.id, goalId), eq(goals.userId, userId)));
 
+    if (dto.isArchived === true && existing.linkedBudgetCategory) {
+      const currentMonth = new Date().toISOString().slice(0, 7);
+      await this.cleanupFutureGoalBudgets(userId, existing.linkedBudgetCategory, currentMonth, goalId);
+    }
+
     const all = await this.listGoals(userId);
     const found = all.find((g) => g.id === goalId);
     if (!found) {
       throw new NotFoundException(`Goal ${goalId} not found`);
     }
+
+    const linkedCat = found.linkedBudgetCategory || existing.linkedBudgetCategory;
+    if (linkedCat) {
+      const currentMonth = new Date().toISOString().slice(0, 7);
+      const endMonth = (found.targetDate || found.tripStartDate)?.slice(0, 7) ?? null;
+
+      if (dto.targetDate !== undefined || dto.tripStartDate !== undefined) {
+        if (endMonth) {
+          await this.cleanupFutureGoalBudgets(userId, linkedCat, endMonth, goalId);
+        }
+      }
+
+      if (dto.monthlyContribution !== undefined && dto.isArchived !== true) {
+        if (!endMonth || currentMonth <= endMonth) {
+          await this.db
+            .update(categoryBudgets)
+            .set({
+              budgetedAmount: Math.max(0, found.monthlyContribution ?? 0),
+              updatedAt: new Date(),
+            })
+            .where(
+              and(
+                eq(categoryBudgets.userId, userId),
+                eq(categoryBudgets.month, currentMonth),
+                sql`lower(${categoryBudgets.category}) = lower(${linkedCat})`,
+                eq(categoryBudgets.type, 'expense'),
+              ),
+            );
+        }
+      }
+    }
+
     return found;
   }
 
   async deleteGoal(userId: string, goalId: string) {
-    await this.ensureOwnedGoal(userId, goalId);
+    const existing = await this.ensureOwnedGoal(userId, goalId);
     await this.db.delete(goals).where(and(eq(goals.id, goalId), eq(goals.userId, userId)));
+
+    if (existing.linkedBudgetCategory) {
+      const [otherGoal] = await this.db
+        .select({ id: goals.id })
+        .from(goals)
+        .where(
+          and(
+            eq(goals.userId, userId),
+            sql`lower(${goals.linkedBudgetCategory}) = lower(${existing.linkedBudgetCategory})`,
+          ),
+        )
+        .limit(1);
+
+      if (!otherGoal) {
+        const currentMonth = new Date().toISOString().slice(0, 7);
+        await this.db
+          .delete(categoryBudgets)
+          .where(
+            and(
+              eq(categoryBudgets.userId, userId),
+              sql`lower(${categoryBudgets.category}) = lower(${existing.linkedBudgetCategory})`,
+              eq(categoryBudgets.type, 'expense'),
+              gt(categoryBudgets.month, currentMonth),
+            ),
+          );
+
+        await this.db
+          .delete(categories)
+          .where(
+            and(
+              eq(categories.userId, userId),
+              eq(categories.isSystem, false),
+              eq(categories.group, 'Savings & Goals'),
+              sql`lower(${categories.name}) = lower(${existing.linkedBudgetCategory})`,
+            ),
+          );
+      }
+    }
+
     return { deleted: true, id: goalId };
   }
 
@@ -491,12 +617,18 @@ export class GoalsService {
       })
       .where(and(eq(goals.id, goalId), eq(goals.userId, userId)));
 
+    const endMonth = (goal.targetDate || goal.tripStartDate)?.slice(0, 7) ?? null;
+    if (endMonth) {
+      await this.cleanupFutureGoalBudgets(userId, categoryName, endMonth, goalId);
+    }
+
     return {
       synced: true,
       month,
       category: categoryName,
       budgetedAmount: contribution,
       sinkingFundTarget: goal.targetAmount,
+      targetMonth: endMonth,
     };
   }
 

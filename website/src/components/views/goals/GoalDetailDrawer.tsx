@@ -114,12 +114,18 @@ export const GoalDetailDrawer: React.FC<GoalDetailDrawerProps> = ({
     setError(null);
     setSyncNotice(null);
     try {
-      const res = await apiFetch<{ month: string; category: string; budgetedAmount: number }>(
+      const res = await apiFetch<{
+        month: string;
+        category: string;
+        budgetedAmount: number;
+        targetMonth?: string | null;
+      }>(
         `/goals/${goal.id}/sync-budget`,
         { method: 'POST', body: {} },
       );
+      const throughSuffix = res.targetMonth ? ` through ${res.targetMonth}` : '';
       setSyncNotice(
-        `Synced "${res.category}" (${currencySymbol}${res.budgetedAmount.toLocaleString()}/mo) to ${res.month} Monthly Budget.`,
+        `Synced "${res.category}" (${currencySymbol}${res.budgetedAmount.toLocaleString()}/mo) to Monthly Budget (${res.month}${throughSuffix}).`,
       );
       await onGoalsChanged();
     } catch (err: any) {

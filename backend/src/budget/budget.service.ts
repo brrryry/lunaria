@@ -4,6 +4,7 @@ import {
   LunariaDb,
   categoryBudgets,
   categoryRules,
+  goals,
   transactions,
   categories,
   userCategoryExclusions,
@@ -109,6 +110,72 @@ export class BudgetService {
       year -= 1;
     }
     return `${year}-${String(m).padStart(2, '0')}`;
+  }
+
+  /**
+   * Builds a map of lowercased linkedBudgetCategory -> latest active target month (YYYY-MM),
+   * `null` if an active goal has no targetDate/tripStartDate, or `'0000-00'` if only archived goals link to it.
+   */
+  private async getGoalEndMonthMap(userId: string): Promise<Map<string, string | null>> {
+    const userGoals = await this.db
+      .select({
+        linkedBudgetCategory: goals.linkedBudgetCategory,
+        targetDate: goals.targetDate,
+        tripStartDate: goals.tripStartDate,
+        isArchived: goals.isArchived,
+      })
+      .from(goals)
+      .where(eq(goals.userId, userId));
+
+    const map = new Map<string, string | null>();
+    const hasActive = new Set<string>();
+
+    for (const g of userGoals) {
+      const cat = g.linkedBudgetCategory?.trim().toLowerCase();
+      if (!cat) continue;
+
+      if (g.isArchived) {
+        if (!hasActive.has(cat) && !map.has(cat)) {
+          map.set(cat, '0000-00');
+        }
+        continue;
+      }
+
+      hasActive.add(cat);
+      const rawDate = g.targetDate || g.tripStartDate;
+      const endMonth = rawDate ? String(rawDate).slice(0, 7) : null;
+
+      if (!map.has(cat) || map.get(cat) === '0000-00') {
+        map.set(cat, endMonth);
+      } else {
+        const prev = map.get(cat);
+        if (prev === null || prev === undefined || endMonth === null) {
+          map.set(cat, null);
+        } else if (endMonth > prev) {
+          map.set(cat, endMonth);
+        }
+      }
+    }
+
+    return map;
+  }
+
+  private isGoalCategoryExpiredInMonth(
+    categoryLower: string,
+    activeMonth: string,
+    goalEndMonthMap: Map<string, string | null>,
+  ): { expiredByDate: boolean; archivedOnly: boolean } {
+    if (!goalEndMonthMap.has(categoryLower)) {
+      return { expiredByDate: false, archivedOnly: false };
+    }
+    const endMonth = goalEndMonthMap.get(categoryLower);
+    if (endMonth === null || endMonth === undefined) {
+      return { expiredByDate: false, archivedOnly: false };
+    }
+    if (endMonth === '0000-00') {
+      return { expiredByDate: false, archivedOnly: true };
+    }
+    return { expiredByDate: activeMonth > endMonth, archivedOnly: false };
   }
 
   private getNextMonths(month: string, count: number = 24): string[] {
@@ -257,49 +324,6 @@ export class BudgetService {
       )
       .orderBy(desc(categoryBudgets.month));
 
-    const budgetMap = new Map<
-      string,
-      {
-        budgetedAmount: number;
-        type: string;
-        rolloverEnabled: boolean;
-        sinkingFundTarget: number | null;
-      }
-    >();
-    const prevMonthBudgetMap = new Map<string, number>();
-
-    for (const b of savedBudgets) {
-      budgetMap.set(`${b.type}:${b.category.toLowerCase()}`, {
-        budgetedAmount: Number(b.budgetedAmount) || 0,
-        type: b.type,
-        rolloverEnabled: Boolean((b as any).rolloverEnabled),
-        sinkingFundTarget:
-          (b as any).sinkingFundTarget != null
-            ? Number((b as any).sinkingFundTarget)
-            : null,
-      });
-    }
-
-    const carriedForwardRows: typeof savedBudgets = [];
-    for (const pb of priorBudgets) {
-      const key = `${pb.type}:${pb.category.toLowerCase()}`;
-      if (pb.month === prevMonth && !prevMonthBudgetMap.has(key)) {
-        prevMonthBudgetMap.set(key, Number(pb.budgetedAmount) || 0);
-      }
-      if (!budgetMap.has(key)) {
-        budgetMap.set(key, {
-          budgetedAmount: Number(pb.budgetedAmount) || 0,
-          type: pb.type,
-          rolloverEnabled: Boolean((pb as any).rolloverEnabled),
-          sinkingFundTarget:
-            (pb as any).sinkingFundTarget != null
-              ? Number((pb as any).sinkingFundTarget)
-              : null,
-        });
-        carriedForwardRows.push(pb);
-      }
-    }
-
     // 2. Fetch all transactions for this user within this calendar month AND prior 3 months
     const [monthTransactions, prior3Transactions] = await Promise.all([
       this.db
@@ -370,6 +394,9 @@ export class BudgetService {
       .from(userCategoryExclusions)
       .where(eq(userCategoryExclusions.userId, userId));
 
+    const goalEndMonthMap = await this.getGoalEndMonthMap(userId);
+    const currentMonth = new Date().toISOString().substring(0, 7);
+
     const excludedCategoryIds = new Set(exclusions.map((e) => e.categoryId));
     const excludedSystemNamesLower = new Set(
       allUserAndSystemCategories
@@ -383,6 +410,83 @@ export class BudgetService {
     const activeCustomCategories = allUserAndSystemCategories.filter(
       (c) => !c.isSystem && c.userId === userId,
     );
+    const activeCustomCategoryNamesLower = new Set(
+      activeCustomCategories.map((c) => c.name.toLowerCase()),
+    );
+    const systemExpenseNamesLower = new Set(
+      SYSTEM_EXPENSE_CATEGORIES.map((c) => c.toLowerCase()),
+    );
+
+    const budgetMap = new Map<
+      string,
+      {
+        budgetedAmount: number;
+        type: string;
+        rolloverEnabled: boolean;
+        sinkingFundTarget: number | null;
+      }
+    >();
+    const prevMonthBudgetMap = new Map<string, number>();
+
+    const visibleSavedBudgets: typeof savedBudgets = [];
+    for (const b of savedBudgets) {
+      if (b.type === 'expense') {
+        const catLower = b.category.toLowerCase();
+        const { expiredByDate, archivedOnly } = this.isGoalCategoryExpiredInMonth(
+          catLower,
+          activeMonth,
+          goalEndMonthMap,
+        );
+        if (expiredByDate || (archivedOnly && activeMonth > currentMonth)) {
+          continue;
+        }
+      }
+      visibleSavedBudgets.push(b);
+      budgetMap.set(`${b.type}:${b.category.toLowerCase()}`, {
+        budgetedAmount: Number(b.budgetedAmount) || 0,
+        type: b.type,
+        rolloverEnabled: Boolean((b as any).rolloverEnabled),
+        sinkingFundTarget:
+          (b as any).sinkingFundTarget != null
+            ? Number((b as any).sinkingFundTarget)
+            : null,
+      });
+    }
+
+    const carriedForwardRows: typeof savedBudgets = [];
+    for (const pb of priorBudgets) {
+      const catLower = pb.category.toLowerCase();
+      const key = `${pb.type}:${catLower}`;
+      if (pb.month === prevMonth && !prevMonthBudgetMap.has(key)) {
+        prevMonthBudgetMap.set(key, Number(pb.budgetedAmount) || 0);
+      }
+      if (!budgetMap.has(key)) {
+        if (pb.type === 'expense') {
+          const { expiredByDate, archivedOnly } = this.isGoalCategoryExpiredInMonth(
+            catLower,
+            activeMonth,
+            goalEndMonthMap,
+          );
+          const orphanedSinkingFund =
+            (pb as any).sinkingFundTarget != null &&
+            !systemExpenseNamesLower.has(catLower) &&
+            !activeCustomCategoryNamesLower.has(catLower);
+          if (expiredByDate || archivedOnly || orphanedSinkingFund) {
+            continue;
+          }
+        }
+        budgetMap.set(key, {
+          budgetedAmount: Number(pb.budgetedAmount) || 0,
+          type: pb.type,
+          rolloverEnabled: Boolean((pb as any).rolloverEnabled),
+          sinkingFundTarget:
+            (pb as any).sinkingFundTarget != null
+              ? Number((pb as any).sinkingFundTarget)
+              : null,
+        });
+        carriedForwardRows.push(pb);
+      }
+    }
 
     const resolveTxCategory = (tx: {
       amount: string | number | null;
@@ -515,7 +619,7 @@ export class BudgetService {
     activeCustomCategories
       .filter((c) => c.group.toLowerCase() === 'income')
       .forEach((c) => incomeCatNames.add(c.name));
-    savedBudgets
+    visibleSavedBudgets
       .filter((b) => b.type === 'income')
       .forEach((b) => incomeCatNames.add(b.category));
     carriedForwardRows
@@ -571,8 +675,17 @@ export class BudgetService {
     });
     activeCustomCategories
       .filter((c) => c.group.toLowerCase() !== 'income')
-      .forEach((c) => expenseCatNames.add(c.name));
-    savedBudgets
+      .forEach((c) => {
+        const { expiredByDate, archivedOnly } = this.isGoalCategoryExpiredInMonth(
+          c.name.toLowerCase(),
+          activeMonth,
+          goalEndMonthMap,
+        );
+        if (!expiredByDate && !archivedOnly) {
+          expenseCatNames.add(c.name);
+        }
+      });
+    visibleSavedBudgets
       .filter((b) => b.type === 'expense')
       .forEach((b) => expenseCatNames.add(b.category));
     carriedForwardRows
@@ -794,6 +907,7 @@ export class BudgetService {
       next24.forEach((m) => futureMonthsSet.add(m));
 
       const futureMonths = Array.from(futureMonthsSet).sort();
+      const goalEndMonthMap = await this.getGoalEndMonthMap(userId);
 
       const dedupedEntryMap = new Map<string, UpdateBudgetDto['entries'][number]>();
       for (const entry of entries) {
@@ -801,8 +915,18 @@ export class BudgetService {
       }
 
       const now = new Date();
-      const rows = Array.from(dedupedEntryMap.values()).flatMap((entry) =>
-        futureMonths.map((futureMonth) => ({
+      const rows = Array.from(dedupedEntryMap.values()).flatMap((entry) => {
+        const catLower = entry.category.toLowerCase();
+        const hasGoalCap = goalEndMonthMap.has(catLower);
+        const endMonth = hasGoalCap ? goalEndMonthMap.get(catLower) : undefined;
+        const allowedMonths =
+          endMonth === '0000-00'
+            ? []
+            : endMonth
+              ? futureMonths.filter((m) => m <= endMonth)
+              : futureMonths;
+
+        return allowedMonths.map((futureMonth) => ({
           userId,
           month: futureMonth,
           category: entry.category,
@@ -812,8 +936,12 @@ export class BudgetService {
           rolloverEnabled: Boolean(entry.rolloverEnabled),
           sinkingFundTarget: entry.sinkingFundTarget ?? null,
           updatedAt: now,
-        })),
-      );
+        }));
+      });
+
+      if (rows.length === 0) {
+        return;
+      }
 
       const CHUNK_SIZE = 200;
       for (let i = 0; i < rows.length; i += CHUNK_SIZE) {
@@ -863,7 +991,18 @@ export class BudgetService {
       );
 
     if (prevBudgets.length > 0) {
+      const goalEndMonthMap = await this.getGoalEndMonthMap(userId);
       for (const b of prevBudgets) {
+        if (b.type === 'expense') {
+          const { expiredByDate, archivedOnly } = this.isGoalCategoryExpiredInMonth(
+            b.category.toLowerCase(),
+            currentMonth,
+            goalEndMonthMap,
+          );
+          if (expiredByDate || archivedOnly) {
+            continue;
+          }
+        }
         await this.db
           .insert(categoryBudgets)
           .values({

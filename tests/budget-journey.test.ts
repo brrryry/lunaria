@@ -9,6 +9,7 @@ function createMockDb(options: {
   prior3Transactions?: any[];
   categories?: any[];
   exclusions?: any[];
+  goals?: any[];
 }) {
   let selectCall = 0;
   const responses = [
@@ -19,6 +20,7 @@ function createMockDb(options: {
     options.prior3Transactions ?? [],
     options.categories ?? [],
     options.exclusions ?? [],
+    options.goals ?? [],
   ];
 
   const makeChain = (rows: any[]) => {
@@ -181,5 +183,184 @@ describe('Phase 3 — Budget user journey (recurring, rollover, exclusions, paci
     expect(travel!.rolloverBalance).toBe(180);
     expect(travel!.effectiveBudget).toBe(480);
     expect(travel!.remaining).toBe(380);
+  });
+
+  it('carries forward a synced goal envelope through its targetDate month and removes it afterward', async () => {
+    const goalCategory = {
+      id: 'cat-trip',
+      userId: 'u1',
+      name: 'Goal: Summer Trip',
+      group: 'Savings & Goals',
+      isSystem: false,
+    };
+    const priorTripBudget = {
+      userId: 'u1',
+      month: '2026-06',
+      category: 'Goal: Summer Trip',
+      type: 'expense',
+      budgetedAmount: 300,
+      rolloverEnabled: true,
+      sinkingFundTarget: 1500,
+    };
+    const syncedGoal = {
+      linkedBudgetCategory: 'Goal: Summer Trip',
+      targetDate: '2026-07-15',
+      tripStartDate: null,
+      isArchived: false,
+    };
+
+    // During targetDate month (2026-07): still active & carried forward
+    const dbJuly = createMockDb({
+      priorBudgets: [priorTripBudget],
+      categories: [goalCategory],
+      goals: [syncedGoal],
+    });
+    const serviceJuly = new BudgetService({} as any, dbJuly);
+    const julySummary = await serviceJuly.getMonthlyBudget('u1', '2026-07');
+    const julyEntry = julySummary.expenseCategories.find(
+      (c) => c.category === 'Goal: Summer Trip',
+    );
+    expect(julyEntry).toBeDefined();
+    expect(julyEntry!.budgeted).toBe(300);
+
+    // After targetDate month (2026-08): disappears even with custom category & stale saved row
+    const dbAugust = createMockDb({
+      savedBudgets: [{ ...priorTripBudget, month: '2026-08' }],
+      priorBudgets: [priorTripBudget],
+      categories: [goalCategory],
+      goals: [syncedGoal],
+    });
+    const serviceAugust = new BudgetService({} as any, dbAugust);
+    const augustSummary = await serviceAugust.getMonthlyBudget('u1', '2026-08');
+    const augustEntry = augustSummary.expenseCategories.find(
+      (c) => c.category === 'Goal: Summer Trip',
+    );
+    expect(augustEntry).toBeUndefined();
+    expect(augustSummary.totalBudgetedExpenses).toBe(0);
+  });
+
+  it('continues carrying forward a synced goal envelope when targetDate is null', async () => {
+    const db = createMockDb({
+      priorBudgets: [
+        {
+          userId: 'u1',
+          month: '2026-05',
+          category: 'Goal: Emergency Fund',
+          type: 'expense',
+          budgetedAmount: 500,
+          rolloverEnabled: true,
+          sinkingFundTarget: 10000,
+        },
+      ],
+      categories: [
+        {
+          id: 'cat-ef',
+          userId: 'u1',
+          name: 'Goal: Emergency Fund',
+          group: 'Savings & Goals',
+          isSystem: false,
+        },
+      ],
+      goals: [
+        {
+          linkedBudgetCategory: 'Goal: Emergency Fund',
+          targetDate: null,
+          tripStartDate: null,
+          isArchived: false,
+        },
+      ],
+    });
+
+    const service = new BudgetService({} as any, db);
+    const summary = await service.getMonthlyBudget('u1', '2027-02');
+    const ef = summary.expenseCategories.find(
+      (c) => c.category === 'Goal: Emergency Fund',
+    );
+    expect(ef).toBeDefined();
+    expect(ef!.budgeted).toBe(500);
+  });
+
+  it('stops carrying forward an archived goal envelope into future months', async () => {
+    const db = createMockDb({
+      priorBudgets: [
+        {
+          userId: 'u1',
+          month: '2026-06',
+          category: 'Goal: Old Goal',
+          type: 'expense',
+          budgetedAmount: 200,
+          rolloverEnabled: true,
+          sinkingFundTarget: 1000,
+        },
+      ],
+      categories: [
+        {
+          id: 'cat-old',
+          userId: 'u1',
+          name: 'Goal: Old Goal',
+          group: 'Savings & Goals',
+          isSystem: false,
+        },
+      ],
+      goals: [
+        {
+          linkedBudgetCategory: 'Goal: Old Goal',
+          targetDate: '2027-12-01',
+          tripStartDate: null,
+          isArchived: true,
+        },
+      ],
+    });
+
+    const service = new BudgetService({} as any, db);
+    const summary = await service.getMonthlyBudget('u1', '2027-03');
+    const oldGoal = summary.expenseCategories.find(
+      (c) => c.category === 'Goal: Old Goal',
+    );
+    expect(oldGoal).toBeUndefined();
+    expect(summary.totalBudgetedExpenses).toBe(0);
+  });
+
+  it('stops propagateToFutureMonths at the goal targetDate month', async () => {
+    const insertBatches: any[] = [];
+    let selectIdx = 0;
+    const selectResults = [
+      [], // existingFutureRows
+      [
+        {
+          linkedBudgetCategory: 'Goal: Summer Trip',
+          targetDate: '2026-04-20',
+          tripStartDate: null,
+          isArchived: false,
+        },
+      ],
+    ];
+    const db: any = {
+      select: vi.fn(() => ({
+        from: vi.fn(() => ({
+          where: vi.fn(async () => selectResults[selectIdx++] ?? []),
+        })),
+      })),
+      insert: vi.fn(() => ({
+        values: vi.fn((vals: any) => {
+          insertBatches.push(vals);
+          return {
+            onConflictDoUpdate: vi.fn(async () => undefined),
+          };
+        }),
+      })),
+    };
+
+    const service = new BudgetService({} as any, db);
+    await (service as any).propagateToFutureMonths('u1', '2026-01', [
+      { category: 'Goal: Summer Trip', type: 'expense', budgetedAmount: 300 },
+    ]);
+
+    expect(insertBatches).toHaveLength(1);
+    expect(insertBatches[0].map((r: any) => r.month)).toEqual([
+      '2026-02',
+      '2026-03',
+      '2026-04',
+    ]);
   });
 });
