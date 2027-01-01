@@ -376,7 +376,7 @@ export const ExpenseEnvelopesSection: React.FC<ExpenseEnvelopesSectionProps> = (
                                 e.currentTarget.blur();
                               }
                             }}
-                            className="w-28 bg-white dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 focus:border-indigo-500 rounded-xl py-1.5 pl-6 pr-2.5 text-right text-xs font-mono font-semibold text-slate-900 dark:text-white focus:outline-none transition-colors shadow-inner"
+                            className="privacy-amount w-32 sm:w-36 bg-white dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 focus:border-indigo-500 rounded-xl py-1.5 pl-6 pr-2.5 text-right text-xs font-mono font-semibold text-slate-900 dark:text-white focus:outline-none transition-colors shadow-inner"
                           />
                         </div>
                       </div>

@@ -17,10 +17,14 @@ import {
   CashFlowWidget,
   CASH_FLOW_TIMEFRAMES,
   CashFlowTimeframeKey,
-  getCashFlowCutoffDate,
+  isWithinCashFlowTimeframe,
 } from '../widgets/CashFlowWidget';
 import { SpendingBreakdownWidget } from '../widgets/SpendingBreakdownWidget';
-import { isTransferOrCreditCardPayment, getTransactionDisplayCategory } from '@/lib/transactions';
+import {
+  isTransferOrCreditCardPayment,
+  isExpenseCategoryRefund,
+  getTransactionDisplayCategory,
+} from '@/lib/transactions';
 import { downloadCsv } from '@/lib/exportCsv';
 import { Money } from '@/components/ui/Money';
 
@@ -45,11 +49,9 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
 
   // Filter transactions by selected timeframe
   const filteredTransactions = useMemo(() => {
-    const cutoffStr = getCashFlowCutoffDate(selectedTimeframe, activeTimeframeObj.days);
-    if (!cutoffStr) {
-      return transactions;
-    }
-    return transactions.filter((tx) => (tx.date || '') >= cutoffStr);
+    return transactions.filter((tx) =>
+      isWithinCashFlowTimeframe(tx.date, selectedTimeframe, activeTimeframeObj.days),
+    );
   }, [transactions, selectedTimeframe, activeTimeframeObj]);
 
   // Compute income and expenses from filtered transactions
@@ -69,18 +71,23 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
         }
 
         if (amt < 0) {
-          inc += Math.abs(amt);
+          if (isExpenseCategoryRefund(tx)) {
+            exp += amt;
+          } else {
+            inc += Math.abs(amt);
+          }
         } else if (amt > 0) {
           exp += amt;
         }
       });
 
-      const surplus = inc - exp;
+      const clampedExp = Math.max(0, exp);
+      const surplus = inc - clampedExp;
       const rate = inc > 0 ? Math.max(0, Math.round((surplus / inc) * 100)) : 0;
 
       return {
         income: inc,
-        spent: exp,
+        spent: clampedExp,
         netSurplus: surplus,
         savingsRate: rate,
         excludedTransfersAmount: excluded,
@@ -166,8 +173,15 @@ export const CashFlowView: React.FC<CashFlowViewProps> = ({
                 const amt = Number(tx.amount) || 0;
                 const cat = getTransactionDisplayCategory(tx);
                 const cur = catTotals.get(cat) || { income: 0, expense: 0, count: 0 };
-                if (amt < 0) cur.income += Math.abs(amt);
-                else cur.expense += amt;
+                if (amt < 0) {
+                  if (isExpenseCategoryRefund(tx)) {
+                    cur.expense += amt;
+                  } else {
+                    cur.income += Math.abs(amt);
+                  }
+                } else {
+                  cur.expense += amt;
+                }
                 cur.count += 1;
                 catTotals.set(cat, cur);
               }

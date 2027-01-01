@@ -9,7 +9,7 @@ import {
   BarChart3,
   TrendingUp,
 } from 'lucide-react';
-import { isTransferOrCreditCardPayment } from '@/lib/transactions';
+import { isTransferOrCreditCardPayment, isExpenseCategoryRefund } from '@/lib/transactions';
 import { Money } from '@/components/ui/Money';
 import { useChartPointer } from '@/hooks/useChartPointer';
 
@@ -25,6 +25,17 @@ export const CASH_FLOW_TIMEFRAMES = [
 
 export type CashFlowTimeframeKey = (typeof CASH_FLOW_TIMEFRAMES)[number]['key'];
 
+function formatLocalYMD(d: Date): string {
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+export function getTodayLocalDateString(): string {
+  return formatLocalYMD(new Date());
+}
+
 export function getCashFlowCutoffDate(
   timeframeKey: CashFlowTimeframeKey,
   days: number | null,
@@ -39,7 +50,19 @@ export function getCashFlowCutoffDate(
   if (!days) return null;
   const cutoff = new Date(now);
   cutoff.setDate(cutoff.getDate() - days);
-  return cutoff.toISOString().split('T')[0];
+  return formatLocalYMD(cutoff);
+}
+
+export function isWithinCashFlowTimeframe(
+  txDate: string | null | undefined,
+  timeframeKey: CashFlowTimeframeKey,
+  days: number | null,
+): boolean {
+  if (timeframeKey === 'ALL') return true;
+  if (!txDate) return false;
+  const cutoffStr = getCashFlowCutoffDate(timeframeKey, days);
+  const todayStr = getTodayLocalDateString();
+  return (!cutoffStr || txDate >= cutoffStr) && txDate <= todayStr;
 }
 
 interface CashFlowWidgetProps {
@@ -77,11 +100,9 @@ export const CashFlowWidget: React.FC<CashFlowWidgetProps> = ({
     if (timeframeLabel) {
       return transactions;
     }
-    const cutoffStr = getCashFlowCutoffDate(selectedTimeframe, activeTimeframeObj.days);
-    if (!cutoffStr) {
-      return transactions;
-    }
-    return transactions.filter((tx) => (tx.date || '') >= cutoffStr);
+    return transactions.filter((tx) =>
+      isWithinCashFlowTimeframe(tx.date, selectedTimeframe, activeTimeframeObj.days),
+    );
   }, [transactions, selectedTimeframe, activeTimeframeObj, timeframeLabel]);
 
   const hasTransactions = activeTransactions && activeTransactions.length > 0;
@@ -169,26 +190,36 @@ export const CashFlowWidget: React.FC<CashFlowWidgetProps> = ({
       const b = bucketMap.get(key)!;
 
       if (amt < 0) {
-        const val = Math.abs(amt);
-        inc += val;
-        b.income += val;
+        if (isExpenseCategoryRefund(tx)) {
+          exp += amt;
+          b.expenses += amt;
+        } else {
+          const val = Math.abs(amt);
+          inc += val;
+          b.income += val;
+        }
       } else if (amt > 0) {
         exp += amt;
         b.expenses += amt;
       }
     });
 
-    const net = inc - exp;
+    const clampedExpenses = Math.max(0, exp);
+    const net = inc - clampedExpenses;
     const rate = inc > 0 ? Math.max(0, Math.round((net / inc) * 100)) : 0;
 
     // Sort buckets chronologically
     const sorted = Array.from(bucketMap.entries())
       .sort((a, b) => a[1].sortKey.localeCompare(b[1].sortKey))
-      .map(([key, data]) => ({
-        key,
-        ...data,
-        net: data.income - data.expenses,
-      }));
+      .map(([key, data]) => {
+        const bucketExpenses = Math.max(0, data.expenses);
+        return {
+          key,
+          ...data,
+          expenses: bucketExpenses,
+          net: data.income - bucketExpenses,
+        };
+      });
 
     // Limit visible bars appropriately (e.g. 12 months, 8 quarters, 6 years)
     const maxSlices =
@@ -197,7 +228,7 @@ export const CashFlowWidget: React.FC<CashFlowWidgetProps> = ({
 
     return {
       income: inc,
-      expenses: exp,
+      expenses: clampedExpenses,
       netCashFlow: net,
       isPositive: net >= 0,
       savingsRate: rate,
@@ -506,7 +537,9 @@ export const CashFlowWidget: React.FC<CashFlowWidgetProps> = ({
         </div>
 
         <div className="p-2 rounded-xl bg-slate-100/70 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-800/60 flex flex-col justify-center">
-          <div className="text-[10px] text-slate-500 dark:text-slate-400 font-medium truncate">Net Surplus</div>
+          <div className="text-[10px] text-slate-500 dark:text-slate-400 font-medium truncate">
+            {isPositive ? 'Net Surplus' : 'Net Deficit'}
+          </div>
           <Money
             amount={netCashFlow}
             showSign

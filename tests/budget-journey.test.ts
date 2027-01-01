@@ -447,4 +447,216 @@ describe('Phase 3 — Budget user journey (recurring, rollover, exclusions, paci
     expect(shopping!.rolloverBalance).toBe(28.2);
     expect(shopping!.effectiveBudget).toBe(178.2);
   });
+
+  it('carries accumulated surplus across a 3-month contiguous rollover chain (2026-09 -> 2026-10 -> 2026-11)', async () => {
+    const db = createMockDb({
+      savedBudgets: [
+        {
+          userId: 'u1',
+          month: '2026-11',
+          category: 'Travel',
+          type: 'expense',
+          budgetedAmount: 200,
+          rolloverEnabled: true,
+          sinkingFundTarget: null,
+        },
+      ],
+      priorBudgets: [
+        {
+          userId: 'u1',
+          month: '2026-10',
+          category: 'Travel',
+          type: 'expense',
+          budgetedAmount: 200,
+          rolloverEnabled: true,
+          sinkingFundTarget: null,
+        },
+        {
+          userId: 'u1',
+          month: '2026-09',
+          category: 'Travel',
+          type: 'expense',
+          budgetedAmount: 200,
+          rolloverEnabled: true,
+          sinkingFundTarget: null,
+        },
+      ],
+      prior3Transactions: [
+        {
+          amount: 50,
+          category: 'Travel',
+          subCategory: null,
+          name: 'Train',
+          merchantName: 'Amtrak',
+          date: '2026-09-15',
+          budgetMonth: null,
+          excludeFromBudget: false,
+        },
+        {
+          amount: 80,
+          category: 'Travel',
+          subCategory: null,
+          name: 'Hotel',
+          merchantName: 'Marriott',
+          date: '2026-10-15',
+          budgetMonth: null,
+          excludeFromBudget: false,
+        },
+      ],
+    });
+
+    const service = new BudgetService({} as any, db);
+    const summary = await service.getMonthlyBudget('u1', '2026-11');
+    const travel = summary.expenseCategories.find((c) => c.category === 'Travel');
+    expect(travel).toBeDefined();
+    // 2026-09 surplus = 200 - 50 = 150 -> 2026-10 remaining = 200 + 150 - 80 = 270
+    expect(travel!.rolloverBalance).toBe(270);
+    expect(travel!.effectiveBudget).toBe(470);
+  });
+
+  it('nets merchant refunds against expense envelopes instead of counting them as income', async () => {
+    const db = createMockDb({
+      savedBudgets: [
+        {
+          userId: 'u1',
+          month: '2026-12',
+          category: 'Shopping & Tech',
+          type: 'expense',
+          budgetedAmount: 300,
+          rolloverEnabled: false,
+          sinkingFundTarget: null,
+        },
+      ],
+      monthTransactions: [
+        {
+          amount: 169,
+          category: 'Shopping & Tech',
+          subCategory: null,
+          name: 'Apple Store',
+          merchantName: 'Apple',
+          excludeFromBudget: false,
+        },
+        {
+          amount: -75,
+          category: 'Shopping & Tech',
+          subCategory: null,
+          name: 'Apple Refund',
+          merchantName: 'Apple',
+          excludeFromBudget: false,
+        },
+      ],
+    });
+
+    const service = new BudgetService({} as any, db);
+    const summary = await service.getMonthlyBudget('u1', '2026-12');
+    const shopping = summary.expenseCategories.find(
+      (c) => c.category === 'Shopping & Tech',
+    );
+    expect(shopping!.actual).toBe(94);
+    expect(summary.totalActualExpenses).toBe(94);
+    expect(summary.totalActualIncome).toBe(0);
+    expect(
+      summary.incomeCategories.some((c) => c.category === 'Shopping & Tech'),
+    ).toBe(false);
+  });
+
+  it('respects budgetStartDay in getEnvelopeTransactions and preserves non-zero targets in smartSetupMonth', async () => {
+    const db = createMockDb({
+      preferencesRow: [{ currency: 'USD', preferences: { budgetStartDay: 15 } }],
+      savedBudgets: [
+        {
+          id: 'tx-1',
+          date: '2027-01-01',
+          name: 'Best Buy',
+          merchantName: 'Best Buy',
+          amount: 209,
+          category: 'Shopping & Tech',
+          subCategory: null,
+          pending: false,
+          excludeFromBudget: false,
+          budgetMonth: null,
+          accountName: 'Sapphire',
+        },
+      ],
+    });
+    const service = new BudgetService({} as any, db);
+    const txs = await service.getEnvelopeTransactions(
+      'u1',
+      '2026-12',
+      'Shopping & Tech',
+    );
+    expect(txs).toHaveLength(1);
+    expect(txs[0].amount).toBe(209);
+
+    const smartService = new BudgetService({} as any, {} as any);
+    vi.spyOn(smartService, 'getMonthlyBudget').mockResolvedValue({
+      month: '2027-05',
+      totalBudgetedIncome: 0,
+      totalBudgetedExpenses: 155,
+      leftToBudget: -155,
+      totalActualIncome: 0,
+      totalActualExpenses: 0,
+      actualNetSavings: 0,
+      totalCommittedRecurring: 0,
+      daysRemainingInMonth: 31,
+      safeToSpendPerDay: 0,
+      projectedTotalExpenses: 0,
+      incomeCategories: [
+        {
+          category: 'Direct Deposit / Income',
+          type: 'income',
+          budgeted: 5000,
+          actual: 0,
+          remaining: -5000,
+          percentSpent: 0,
+          threeMonthAvg: 9870,
+          committedRecurring: 9870,
+          recurringCount: 1,
+          isUnderfundedForRecurring: false,
+        },
+      ],
+      expenseCategories: [
+        {
+          category: 'Entertainment',
+          type: 'expense',
+          budgeted: 155,
+          actual: 0,
+          remaining: 155,
+          percentSpent: 0,
+          threeMonthAvg: 35,
+          committedRecurring: 35,
+          recurringCount: 1,
+          isUnderfundedForRecurring: false,
+        },
+        {
+          category: 'Groceries',
+          type: 'expense',
+          budgeted: 0,
+          actual: 0,
+          remaining: 0,
+          percentSpent: 0,
+          threeMonthAvg: 253,
+          committedRecurring: 0,
+          recurringCount: 0,
+          isUnderfundedForRecurring: false,
+        },
+      ],
+    });
+    const upsertSpy = vi
+      .spyOn(smartService, 'upsertBudget')
+      .mockResolvedValue({} as any);
+
+    await smartService.smartSetupMonth('u1', '2027-05', false);
+    expect(upsertSpy).toHaveBeenCalledTimes(1);
+    const dto = upsertSpy.mock.calls[0][1];
+    expect(dto.entries).toEqual([
+      {
+        category: 'Groceries',
+        type: 'expense',
+        budgetedAmount: 255,
+        rolloverEnabled: undefined,
+        sinkingFundTarget: null,
+      },
+    ]);
+  });
 });

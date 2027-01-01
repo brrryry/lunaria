@@ -4,6 +4,7 @@ import React, { useMemo, useState } from 'react';
 import { PieChart, TrendingUp, ArrowLeftRight } from 'lucide-react';
 import {
   isTransferOrCreditCardPayment,
+  isExpenseCategoryRefund,
   resolveIncomeDisplayCategory,
   resolveDisplayCategory,
 } from '@/lib/transactions';
@@ -11,7 +12,7 @@ import { CashFlowPieChart } from './CashFlowPieChart';
 import {
   CASH_FLOW_TIMEFRAMES,
   CashFlowTimeframeKey,
-  getCashFlowCutoffDate,
+  isWithinCashFlowTimeframe,
 } from './CashFlowWidget';
 
 export { resolveDisplayCategory };
@@ -80,11 +81,9 @@ export const SpendingBreakdownWidget: React.FC<SpendingBreakdownWidgetProps> = (
     if (timeframeLabel) {
       return transactions;
     }
-    const cutoffStr = getCashFlowCutoffDate(selectedTimeframe, activeTimeframeObj.days);
-    if (!cutoffStr) {
-      return transactions;
-    }
-    return transactions.filter((tx) => (tx.date || '') >= cutoffStr);
+    return transactions.filter((tx) =>
+      isWithinCashFlowTimeframe(tx.date, selectedTimeframe, activeTimeframeObj.days),
+    );
   }, [transactions, selectedTimeframe, activeTimeframeObj, timeframeLabel]);
 
   const { items, totalAmount } = useMemo(() => {
@@ -104,7 +103,8 @@ export const SpendingBreakdownWidget: React.FC<SpendingBreakdownWidgetProps> = (
 
       activeTransactions.forEach((tx) => {
         const amt = Number(tx.amount) || 0;
-        if (amt > 0) {
+        const isRefund = amt < 0 && isExpenseCategoryRefund(tx);
+        if (amt > 0 || isRefund) {
           const isTransferOrPayment = isTransferOrCreditCardPayment(tx);
           if (excludeTransfers && isTransferOrPayment) {
             return;
@@ -136,11 +136,15 @@ export const SpendingBreakdownWidget: React.FC<SpendingBreakdownWidgetProps> = (
         }
       });
 
-      const total = Array.from(catMap.values()).reduce((sum, c) => sum + c.total, 0);
+      const positiveEntries = Array.from(catMap.entries()).filter(
+        ([, data]) => data.total > 0,
+      );
+      const total = positiveEntries.reduce((sum, [, c]) => sum + c.total, 0);
 
-      const entries = Array.from(catMap.entries())
+      const entries = positiveEntries
         .map(([name, data], idx) => {
           const topMerchants = Array.from(data.merchants.entries())
+            .filter(([, mData]) => mData.spent > 0)
             .map(([mName, mData]) => ({
               name: mName,
               count: mData.count,
@@ -177,7 +181,7 @@ export const SpendingBreakdownWidget: React.FC<SpendingBreakdownWidgetProps> = (
 
       activeTransactions.forEach((tx) => {
         const amt = Number(tx.amount) || 0;
-        if (amt < 0) {
+        if (amt < 0 && !isExpenseCategoryRefund(tx)) {
           const isTransferOrPayment = isTransferOrCreditCardPayment(tx);
           if (excludeTransfers && isTransferOrPayment) {
             return;

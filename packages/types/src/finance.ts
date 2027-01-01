@@ -1,7 +1,9 @@
 const TRANSFER_KEYWORDS = [
   'credit card payment',
   'payment thank you',
-  'autopay',
+  'credit card autopay',
+  'card autopay',
+  'autopay payment',
   'online payment',
   'epayment',
   'card payment',
@@ -18,6 +20,9 @@ const TRANSFER_KEYWORDS = [
   'ach transfer',
   'bill pay',
 ];
+
+const AUTOPAY_CARD_OR_BANK_RE =
+  /\b(chase|amex|american express|citi|discover|capital one|wells fargo|bank of america|barclays|credit|card)\b/i;
 
 export interface TransferCheckInput {
   category?: string | null;
@@ -52,7 +57,64 @@ export function isTransferOrCreditCardPayment(tx: TransferCheckInput): boolean {
     }
   }
 
+  if (name.includes('autopay') || merchant.includes('autopay')) {
+    const isGenericOrFinancialCat =
+      !cat ||
+      cat === 'uncategorized' ||
+      cat === 'general' ||
+      cat.includes('payment') ||
+      cat.includes('transfer') ||
+      cat.includes('credit') ||
+      cat.includes('loan') ||
+      cat.includes('bank');
+    if (
+      isGenericOrFinancialCat ||
+      AUTOPAY_CARD_OR_BANK_RE.test(name) ||
+      AUTOPAY_CARD_OR_BANK_RE.test(merchant)
+    ) {
+      return true;
+    }
+  }
+
   return false;
+}
+
+const NON_REFUND_INFLOW_CATEGORY_RE =
+  /^(uncategorized|general|income|income_[a-z0-9_]+|inflow|deposit|deposits & checks|transfer|transfer_[a-z0-9_]+|other income|direct deposit.*|salary.*|wages.*|interest.*|dividend.*|tax & benefits|p2p & transfers|refunds & returns)$/i;
+
+/**
+ * Returns true when a negative-amount transaction (inflow) is categorized under an
+ * expense category (e.g. a merchant refund in "Shopping & Tech" or "Groceries"),
+ * so it should net against that expense category rather than inflate income.
+ */
+export function isExpenseCategoryRefund(
+  tx: { amount?: number | string | null; category?: string | null },
+  incomeCategoryNames?: ReadonlySet<string>,
+): boolean {
+  if (!tx) return false;
+  const amt = Number(tx.amount) || 0;
+  if (amt >= 0) return false;
+
+  const cat = (tx.category || '').trim().toLowerCase();
+  if (!cat) return false;
+  if (incomeCategoryNames?.has(cat)) return false;
+
+  if (NON_REFUND_INFLOW_CATEGORY_RE.test(cat)) {
+    return false;
+  }
+
+  if (
+    cat.includes('income') ||
+    cat.includes('salary') ||
+    cat.includes('payroll') ||
+    cat.includes('dividend') ||
+    cat.includes('interest') ||
+    cat.includes('wages')
+  ) {
+    return false;
+  }
+
+  return true;
 }
 
 export interface AccountBalanceRow {

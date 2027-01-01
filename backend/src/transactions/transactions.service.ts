@@ -797,8 +797,9 @@ export class TransactionsService {
     }
 
     const parentAmount = Number(tx.amount);
+    const parentCents = Math.round(parentAmount * 100);
     const parentSign = Math.sign(parentAmount);
-    let splitSum = 0;
+    let splitCentsSum = 0;
 
     for (const item of splits) {
       const amt = Number(item.amount);
@@ -808,12 +809,12 @@ export class TransactionsService {
       if (parentSign !== 0 && Math.sign(amt) !== parentSign) {
         throw new BadRequestException('Each split amount must have the same sign as the original transaction');
       }
-      splitSum += amt;
+      splitCentsSum += Math.round(amt * 100);
     }
 
-    if (Math.abs(splitSum - parentAmount) > 0.01) {
+    if (splitCentsSum !== parentCents) {
       throw new BadRequestException(
-        `Split amounts (${splitSum.toFixed(2)}) must equal original transaction amount (${parentAmount.toFixed(2)})`,
+        `Split amounts (${(splitCentsSum / 100).toFixed(2)}) must equal original transaction amount (${parentAmount.toFixed(2)})`,
       );
     }
 

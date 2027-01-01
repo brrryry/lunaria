@@ -59,7 +59,7 @@ export const SplitTransactionModal: React.FC<SplitTransactionModalProps> = ({
 
   const isValid =
     rows.length >= 2 &&
-    Math.abs(remainingAbs) <= 0.01 &&
+    Math.round(Math.abs(remainingAbs) * 100) === 0 &&
     rows.every((r) => (parseFloat(r.amount) || 0) > 0 && r.category.trim().length > 0);
 
   const handleSplitEvenly = () => {

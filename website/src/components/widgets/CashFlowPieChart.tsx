@@ -3,6 +3,7 @@
 import React, { useState, useMemo } from 'react';
 import { ChevronDown, ChevronRight, Store, HelpCircle } from 'lucide-react';
 import { Money } from '@/components/ui/Money';
+import { usePreferences } from '@/context/PreferencesContext';
 
 export interface PieSliceItem {
   id: string;
@@ -43,6 +44,7 @@ export const CashFlowPieChart: React.FC<CashFlowPieChartProps> = ({
   secondaryAction,
   onViewCategoryTransactions,
 }) => {
+  const { preferences } = usePreferences();
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
@@ -191,7 +193,7 @@ export const CashFlowPieChart: React.FC<CashFlowPieChartProps> = ({
                         }
                       }}
                     >
-                      <title>{slice.label}: {valuePrefix}{slice.value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ({slice.percentage}%)</title>
+                      <title>{preferences.privacyMode ? `${slice.label} (${slice.percentage}%)` : `${slice.label}: ${valuePrefix}${slice.value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} (${slice.percentage}%)`}</title>
                     </circle>
                   );
                 }
@@ -219,7 +221,7 @@ export const CashFlowPieChart: React.FC<CashFlowPieChartProps> = ({
                       }
                     }}
                   >
-                    <title>{slice.label}: {valuePrefix}{slice.value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ({slice.percentage}%)</title>
+                    <title>{preferences.privacyMode ? `${slice.label} (${slice.percentage}%)` : `${slice.label}: ${valuePrefix}${slice.value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} (${slice.percentage}%)`}</title>
                   </path>
                 );
               })}

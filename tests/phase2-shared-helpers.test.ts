@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   isTransferOrCreditCardPayment,
+  isExpenseCategoryRefund,
   summarizeAccounts,
 } from '../packages/types/src/finance';
 
@@ -20,14 +21,32 @@ describe('isTransferOrCreditCardPayment', () => {
     expect(isTransferOrCreditCardPayment({ merchantName: 'Capital One Payment' })).toBe(true);
     expect(isTransferOrCreditCardPayment({ name: 'ACH Transfer to Savings' })).toBe(true);
     expect(isTransferOrCreditCardPayment({ name: 'Monthly AutoPay' })).toBe(true);
+    expect(isTransferOrCreditCardPayment({ name: 'Chase Sapphire Autopay' })).toBe(true);
     expect(isTransferOrCreditCardPayment({ name: 'Online Bill Pay' })).toBe(true);
   });
 
-  it('does not flag ordinary spending or payroll income', () => {
+  it('does not flag ordinary spending, autopay gym/utility bills, or payroll income', () => {
     expect(isTransferOrCreditCardPayment({ category: 'Groceries', name: 'Trader Joes' })).toBe(false);
     expect(isTransferOrCreditCardPayment({ category: 'Food & Dining', name: 'Chipotle' })).toBe(false);
+    expect(isTransferOrCreditCardPayment({ category: 'Health', name: 'Autopay Gym Membership' })).toBe(false);
     expect(isTransferOrCreditCardPayment({ category: 'Income', name: 'Acme Corp Payroll' })).toBe(false);
     expect(isTransferOrCreditCardPayment({})).toBe(false);
+  });
+});
+
+describe('isExpenseCategoryRefund', () => {
+  it('flags negative amounts on expense categories as refunds', () => {
+    expect(isExpenseCategoryRefund({ amount: -75, category: 'Shopping & Tech' })).toBe(true);
+    expect(isExpenseCategoryRefund({ amount: -120, category: 'Groceries' })).toBe(true);
+  });
+
+  it('does not flag positive expenses, uncategorized inflows, or income categories', () => {
+    expect(isExpenseCategoryRefund({ amount: 75, category: 'Shopping & Tech' })).toBe(false);
+    expect(isExpenseCategoryRefund({ amount: -2500, category: 'Direct Deposit / Income' })).toBe(false);
+    expect(isExpenseCategoryRefund({ amount: -100, category: 'Uncategorized' })).toBe(false);
+    expect(
+      isExpenseCategoryRefund({ amount: -500, category: 'Side Hustle' }, new Set(['side hustle'])),
+    ).toBe(false);
   });
 });
 

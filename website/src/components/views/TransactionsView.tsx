@@ -40,7 +40,7 @@ export interface TransactionsFilterPreset {
 interface TransactionsViewProps {
   transactions: any[];
   accounts: any[];
-  onTransactionsUpdated?: () => void;
+  onTransactionsUpdated?: () => void | Promise<void>;
   initialFilter?: TransactionsFilterPreset | null;
 }
 
@@ -198,10 +198,12 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
 
   // Filter transactions by search, category, account, date range, and review status
   const filtered = useMemo(() => {
+    const q = searchTerm.toLowerCase();
     return transactions.filter((tx) => {
       const nameMatch =
-        (tx.name || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-        (tx.merchantName || '').toLowerCase().includes(searchTerm.toLowerCase());
+        (tx.name || '').toLowerCase().includes(q) ||
+        (tx.merchantName || '').toLowerCase().includes(q) ||
+        (tx.notes || '').toLowerCase().includes(q);
 
       const displayCat = getTransactionDisplayCategory(tx);
       const catMatch =
@@ -258,7 +260,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
       });
 
       if (onTransactionsUpdated) {
-        onTransactionsUpdated();
+        await onTransactionsUpdated();
       }
     } catch (err) {
       console.error('Failed to update category:', err);
@@ -295,7 +297,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
       });
       setSelectedTxForGoal(null);
       if (onTransactionsUpdated) {
-        onTransactionsUpdated();
+        await onTransactionsUpdated();
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to tag transaction');

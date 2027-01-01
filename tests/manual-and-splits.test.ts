@@ -187,6 +187,14 @@ describe('TransactionsService manual accounts, transactions, notes, and splits',
       ]),
     ).rejects.toThrow(BadRequestException);
 
+    const { db: centMismatchDb } = createMockDb({ selectRows: [[parentTx]] });
+    await expect(
+      new TransactionsService(centMismatchDb).splitTransaction('user-1', 'tx-1', [
+        { amount: 50.01, category: 'Groceries' },
+        { amount: 50.0, category: 'Shopping & Tech' },
+      ]),
+    ).rejects.toThrow(BadRequestException);
+
     const childRows = [
       { id: 'c1', amount: 60, category: 'Groceries', parentTransactionId: 'tx-1' },
       { id: 'c2', amount: 40, category: 'Shopping & Tech', parentTransactionId: 'tx-1' },

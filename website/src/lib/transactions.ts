@@ -1,9 +1,10 @@
 import {
   normalizePlaidCategory,
   isTransferOrCreditCardPayment,
+  isExpenseCategoryRefund,
 } from '@lunaria/types';
 
-export { isTransferOrCreditCardPayment };
+export { isTransferOrCreditCardPayment, isExpenseCategoryRefund };
 
 /**
  * Normalizes income / inflow transactions into clean, human-friendly categories.

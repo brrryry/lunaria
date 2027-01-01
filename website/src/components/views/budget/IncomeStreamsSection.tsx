@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { CategoryBudgetEntry, Category } from '@lunaria/types';
 import { Money } from '@/components/ui/Money';
+import { usePreferences } from '@/context/PreferencesContext';
 
 export interface IncomeStreamsSectionProps {
   categories: CategoryBudgetEntry[];
@@ -36,7 +37,9 @@ export const IncomeStreamsSection: React.FC<IncomeStreamsSectionProps> = ({
   onSelectCategory,
   onBudgetChange,
   onBlurSave,
-}) => (
+}) => {
+  const { currencySymbol } = usePreferences();
+  return (
   <div className="glass-panel rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-800/80 shadow-sm">
     <button
       type="button"
@@ -148,7 +151,7 @@ export const IncomeStreamsSection: React.FC<IncomeStreamsSectionProps> = ({
                       Planned
                     </span>
                     <div className="relative inline-flex items-center">
-                      <span className="text-slate-400 dark:text-slate-500 absolute left-2.5 text-xs">$</span>
+                      <span className="text-slate-400 dark:text-slate-500 absolute left-2.5 text-xs">{currencySymbol}</span>
                       <input
                         type="number"
                         step="0.01"
@@ -162,7 +165,7 @@ export const IncomeStreamsSection: React.FC<IncomeStreamsSectionProps> = ({
                             e.currentTarget.blur();
                           }
                         }}
-                        className="w-28 bg-white dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 focus:border-emerald-500 rounded-xl py-1.5 pl-6 pr-2.5 text-right text-xs font-mono font-semibold text-slate-900 dark:text-white focus:outline-none transition-colors shadow-inner"
+                        className="privacy-amount w-32 sm:w-36 bg-white dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 focus:border-emerald-500 rounded-xl py-1.5 pl-6 pr-2.5 text-right text-xs font-mono font-semibold text-slate-900 dark:text-white focus:outline-none transition-colors shadow-inner"
                       />
                     </div>
                   </div>
@@ -214,4 +217,5 @@ export const IncomeStreamsSection: React.FC<IncomeStreamsSectionProps> = ({
       </div>
     )}
   </div>
-);
+  );
+};
